@@ -142,7 +142,6 @@ export interface CloudView {
 /** Cached on the Homebridge accessory. The serial number is the identity. */
 export interface AccessoryContext {
   serialNumber: string
-  apiName: string
   deviceType: string
   sensors: string[]
   reportsBattery: boolean

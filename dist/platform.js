@@ -261,8 +261,9 @@ class AirthingsPlatform {
     }
     adopt(accessory, snapshot) {
         const previous = (0, context_1.parseAccessoryContext)(accessory.context);
-        const apiName = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
-        const display = (0, names_1.homeKitName)((0, context_1.resolvedDisplayName)(accessory.displayName, previous?.apiName, apiName), snapshot.serialNumber);
+        // The Home app keeps a rename made there to itself, so the name published
+        // here is always the one from Airthings.
+        const display = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
         if (accessory.displayName !== display) {
             accessory.updateDisplayName(display);
         }
@@ -274,7 +275,7 @@ class AirthingsPlatform {
             ? snapshot.reading
             : existing.heldReading(Date.now());
         const battery = previous?.reportsBattery === true || reading.batteryPercent !== undefined;
-        (0, context_1.writeContext)(accessory, { ...snapshot, name: apiName, reading }, battery);
+        (0, context_1.writeContext)(accessory, { ...snapshot, reading }, battery);
         this.restored.set(accessory.UUID, accessory);
         const handler = existing ?? new monitor_1.MonitorAccessory({
             host: this,
