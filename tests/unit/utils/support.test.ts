@@ -23,6 +23,18 @@ describe('redaction and errors', () => {
     expect(forLog('short')).toBe('short')
   })
 
+  it('redacts credentials but keeps ordinary words after Bearer or Basic', () => {
+    expect(forLog('Basic Sensor')).toBe('Basic Sensor')
+    expect(forLog('Bearer Sensor')).toBe('Bearer Sensor')
+    expect(redactSecrets('basic auth missing for host')).toBe('basic auth missing for host')
+    expect(redactSecrets(`Bearer ${'a'.repeat(40)}`)).toBe('[redacted]')
+    expect(redactSecrets(`Basic ${'QWxhZGRpbjpvcGVuIHNlc2FtZQ'}==`)).toBe('[redacted]')
+    expect(redactSecrets('authorization: Bearer abc.def.ghi')).toBe('authorization: [redacted]')
+    expect(redactSecrets('invalid token Bearer abc123def')).toBe('invalid token [redacted]')
+    expect(redactSecrets('Bearer test-token was refused')).toBe('[redacted] was refused')
+    expect(redactSecrets('{"Authorization":"Basic short"}')).toBe('{"Authorization":[redacted]}')
+  })
+
   it('describes a cause chain without the token', () => {
     const error = new AuthError()
     error.cause = new Error('access_token=test-token')
@@ -104,6 +116,16 @@ describe('config', () => {
       .toContain('clientId is longer than 256 characters')
   })
 
+  it('removes every control character from the platform name', () => {
+    const result = validateConfig({ name: 'Zone\nOne\nTwo', clientId: 'id', clientSecret: 'secret' })
+    expect(result.config?.name).toBe('ZoneOneTwo')
+  })
+
+  it('shortens a long platform name without cutting a character in half', () => {
+    const result = validateConfig({ name: `${'x'.repeat(63)}\u{1D400}`, clientId: 'id', clientSecret: 'secret' })
+    expect(result.config?.name).toBe('x'.repeat(63))
+  })
+
   it('caps the refresh interval at one hour, so a sample cannot go stale between polls', () => {
     const slow = validateConfig({ name: 'MyAirthings', clientId: 'id', clientSecret: 'secret', refreshInterval: 7_200 })
     expect(slow.config?.refreshIntervalSec).toBe(3_600)
@@ -117,6 +139,15 @@ describe('config', () => {
       const result = validateConfig({ name: 'MyAirthings', clientId: 'file-id', clientSecret: 'file-secret' })
       expect(result.config?.clientId).toBe('from-env-id')
       expect(result.config?.clientSecret).toBe('from-env-secret')
+      expect(result.notes).toEqual([
+        'clientId comes from AIRTHINGS_CLIENT_ID, which overrides the value in the config',
+        'clientSecret comes from AIRTHINGS_CLIENT_SECRET, which overrides the value in the config',
+      ])
+      expect(result.notes.join(' ')).not.toContain('from-env')
+      expect(validateConfig({ name: 'MyAirthings' }).notes).toEqual([
+        'clientId comes from AIRTHINGS_CLIENT_ID',
+        'clientSecret comes from AIRTHINGS_CLIENT_SECRET',
+      ])
     } finally {
       delete process.env.AIRTHINGS_CLIENT_ID
       delete process.env.AIRTHINGS_CLIENT_SECRET
@@ -143,6 +174,8 @@ describe('startup and diagnostics', () => {
       }],
     })
     expect(lines[0]).toBe('My Airthings 0.1.0')
+    expect(startupLines({ version: '0.1.0', name: 'Zone\nOne', refreshIntervalSec: 300, created: 0, removed: 0, monitors: [] })[0])
+      .toBe('Zone\uFFFDOne 0.1.0')
     expect(lines.some((line: string) => line.includes('View Plus'))).toBe(true)
     const removed = startupLines({
       version: '0.1.0', name: 'My Airthings', refreshIntervalSec: 300, created: 0, removed: 2, monitors: [],

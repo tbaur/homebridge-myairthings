@@ -68,6 +68,9 @@ class AirthingsPlatform {
         }
         running.add(api);
         const result = (0, validators_1.validateConfig)(platformConfig);
+        for (const note of result.notes) {
+            this.log.info(note);
+        }
         for (const warning of result.warnings) {
             this.log.warn(warning);
         }

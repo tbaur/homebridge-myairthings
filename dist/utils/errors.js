@@ -71,8 +71,9 @@ exports.ProtocolError = ProtocolError;
 /** A completed HTTP response whose status is not a success. */
 class HttpStatusError extends Error {
     status;
-    constructor(status) {
-        super(`Airthings returned ${status}`);
+    /** `operation` names the call, such as `sensors page 1`. Never a URL: it can hold an account id. */
+    constructor(status, operation) {
+        super(operation === undefined ? `Airthings returned ${status}` : `Airthings ${operation} returned ${status}`);
         this.name = 'HttpStatusError';
         this.status = status;
     }

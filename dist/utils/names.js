@@ -9,6 +9,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.homeKitName = homeKitName;
+exports.truncate = truncate;
 exports.modelLabel = modelLabel;
 const settings_1 = require("../settings");
 /**

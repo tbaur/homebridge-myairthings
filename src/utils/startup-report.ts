@@ -20,7 +20,7 @@ export function startupLines(input: {
   removed: number
 }): string[] {
   const lines = [
-    `${input.name} ${input.version}`,
+    `${forLog(input.name)} ${input.version}`,
     `${input.monitors.length} monitor(s), refresh ${input.refreshIntervalSec}s`,
   ]
   if (input.created > 0) {

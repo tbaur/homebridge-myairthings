@@ -13,7 +13,7 @@ const redact_1 = require("./redact");
 const names_1 = require("./names");
 function startupLines(input) {
     const lines = [
-        `${input.name} ${input.version}`,
+        `${(0, redact_1.forLog)(input.name)} ${input.version}`,
         `${input.monitors.length} monitor(s), refresh ${input.refreshIntervalSec}s`,
     ];
     if (input.created > 0) {
