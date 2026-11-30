@@ -44,8 +44,12 @@ export declare const API_ORIGIN = "https://consumer-api.airthings.com";
 export declare const DEFAULT_REFRESH_SEC = 300;
 /** Floor. At 60 seconds a poll is about 80 of the 120 hourly requests once device lists are counted. */
 export declare const MIN_REFRESH_SEC = 60;
-/** Ceiling, one day. Above this, Node's timer delay collapses. */
-export declare const MAX_REFRESH_SEC = 86400;
+/**
+ * Ceiling, one hour. A sample goes stale three hours after it was recorded,
+ * and it can already be an hour old when it arrives. A longer interval would
+ * let every monitor go inactive, and page, between polls.
+ */
+export declare const MAX_REFRESH_SEC = 3600;
 /** How many successful polls between device-list refreshes. */
 export declare const DEVICE_LIST_EVERY = 6;
 /** Sensor pages of 50. A home does not have 250 monitors; more is a loop. */

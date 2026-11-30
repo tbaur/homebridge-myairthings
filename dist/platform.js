@@ -220,7 +220,8 @@ class AirthingsPlatform {
             monitors: outcome.view?.monitors.map((monitor) => ({
                 serialNumber: monitor.serialNumber,
                 name: monitor.name,
-                fresh: monitor.reading.active,
+                // The handler holds the last sample when this poll had none for the monitor.
+                fresh: this.handlers.get(this.uuid(monitor.serialNumber))?.isLive() ?? monitor.reading.active,
             })),
             deviceListFresh: outcome.view?.deviceListFresh ?? false,
         });
@@ -267,17 +268,13 @@ class AirthingsPlatform {
         }
         accessory.category = 10 /* this.api.hap.Categories.SENSOR */;
         const existing = this.handlers.get(accessory.UUID);
-        if (!snapshot.samplePresent && existing !== undefined) {
-            existing.updateIdentity({
-                displayName: accessory.displayName,
-                model: (0, names_1.modelLabel)(snapshot.type),
-                serialNumber: snapshot.serialNumber,
-            });
-            existing.markStale('no sample from Airthings');
-            return;
-        }
-        const battery = previous?.reportsBattery === true || snapshot.reading.batteryPercent !== undefined;
-        (0, context_1.writeContext)(accessory, { ...snapshot, name: apiName }, battery);
+        // A poll with no sample for this monitor says nothing new about it. The
+        // last sample stays, and its own age decides whether the monitor is live.
+        const reading = snapshot.samplePresent || existing === undefined
+            ? snapshot.reading
+            : existing.heldReading(Date.now());
+        const battery = previous?.reportsBattery === true || reading.batteryPercent !== undefined;
+        (0, context_1.writeContext)(accessory, { ...snapshot, name: apiName, reading }, battery);
         this.restored.set(accessory.UUID, accessory);
         const handler = existing ?? new monitor_1.MonitorAccessory({
             host: this,
@@ -292,7 +289,7 @@ class AirthingsPlatform {
             model: (0, names_1.modelLabel)(snapshot.type),
             serialNumber: snapshot.serialNumber,
         });
-        handler.sync({ sensors: snapshot.sensors, battery, reading: snapshot.reading });
+        handler.sync({ sensors: snapshot.sensors, battery, reading });
         this.handlers.set(accessory.UUID, handler);
     }
     removeMissing(keep) {

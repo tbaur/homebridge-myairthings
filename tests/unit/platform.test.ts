@@ -221,7 +221,7 @@ describe('AirthingsPlatform', () => {
     api.emit('shutdown')
   })
 
-  it('marks a known monitor inactive when a poll has no sample for it', async () => {
+  it('keeps a monitor active when a poll has no sample for it, until its last sample is three hours old', async () => {
     jest.useFakeTimers()
     try {
       const current = transport.getMockImplementation()
@@ -251,8 +251,14 @@ describe('AirthingsPlatform', () => {
       expect(lines).toContainEqual(expect.stringMatching(/^debug Poll ok: 2 monitor\(s\), 0 new sample\(s\), 0 unchanged, 2 without a sample;/))
       const air = registered.find((item) => item.displayName === 'Zone One')?.getService(Service.AirQualitySensor)
       expect(air?.getCharacteristic(RADON_SHORT)?.value).toBe(40)
+      expect(air?.getCharacteristic(Characteristic.StatusActive).value).toBe(true)
+      expect(lines.some((line) => line.includes('inactive'))).toBe(false)
+
+      await jest.advanceTimersByTimeAsync(STALE_AFTER_MS)
+      await platform.settled()
+      expect(air?.getCharacteristic(RADON_SHORT)?.value).toBe(40)
       expect(air?.getCharacteristic(Characteristic.StatusActive).value).toBe(false)
-      expect(lines).toContain('info Zone One inactive: no sample from Airthings')
+      expect(lines).toContain('info Zone One inactive: sample older than three hours')
       api.emit('shutdown')
     } finally {
       jest.useRealTimers()
@@ -624,6 +630,49 @@ describe('AirthingsPlatform', () => {
           staleSignalName(RADON),
         ])
       } finally {
+        rmSync(storagePath, { recursive: true, force: true })
+      }
+    })
+
+    it('does not page a monitor when one poll has no sample for it', async () => {
+      jest.useFakeTimers()
+      const storagePath = mkdtempSync(join(tmpdir(), 'airthings-signals-'))
+      try {
+        const current = transport.getMockImplementation()
+        let sensorReads = 0
+        transport.mockImplementation(async (request) => {
+          if (request.url.includes('/sensors')) {
+            sensorReads += 1
+            if (sensorReads > 1) {
+              return { status: 200, headers: {}, body: JSON.stringify({ hasNext: false, results: [] }) }
+            }
+          }
+          return current?.(request) ?? { status: 500, body: '', headers: {} }
+        })
+        const api = bridge(storagePath)
+        const platform = new AirthingsPlatform(log(), {
+          platform: 'MyAirthings',
+          name: 'MyAirthings',
+          clientId: fakeClientId(),
+          clientSecret: fakeClientSecret(),
+          pagerdutySignals: true,
+        }, api)
+        api.emit('didFinishLaunching')
+        await platform.settled()
+        await jest.advanceTimersByTimeAsync(300_000)
+        await platform.settled()
+        expect(sensorReads).toBe(2)
+        const stale = (serial: string) => readRows(storagePath).find((row) => row.signal === staleSignalName(serial))?.active
+        expect(stale(PLUS)).toBe(0)
+        expect(stale(RADON)).toBe(0)
+
+        await jest.advanceTimersByTimeAsync(STALE_AFTER_MS)
+        await platform.settled()
+        expect(stale(PLUS)).toBe(1)
+        expect(stale(RADON)).toBe(1)
+        api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
         rmSync(storagePath, { recursive: true, force: true })
       }
     })

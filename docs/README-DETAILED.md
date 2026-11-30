@@ -18,7 +18,7 @@ The [README](../README.md) covers installation. This page covers settings and be
 | `name` | My Airthings | Shown in the Homebridge log. |
 | `clientId` | | From an API client on the Airthings consumer dashboard. |
 | `clientSecret` | | From the same API client. |
-| `refreshInterval` | 300 | Seconds between polls, from 60 to 86400. A value outside that range uses the nearest limit. |
+| `refreshInterval` | 300 | Seconds between polls, from 60 to 3600. A value outside that range uses the nearest limit. A sample goes stale after three hours, so polls are never further apart than one hour. |
 | `co2DetectedThreshold` | 1000 | CO₂ in ppm at which the carbon dioxide sensor reports detected, from 400 to 5000. It does not change the air quality tile. |
 | `debug` | false | Logs a summary line after each poll. Homebridge shows it only in debug mode. |
 | `diagnosticsInterval` | 0 | Seconds between health lines, up to 3600. 0 is off. Values from 1 to 29 use 30. |
@@ -74,7 +74,7 @@ A monitor with no radon sensor uses the worst of CO₂ (fair from 800 ppm, poor 
 
 A sample older than three hours is inactive: the sensors keep the last numbers and report that they are not active. The accessory changes at the three hour mark, without waiting for a poll. A sample with no timestamp, or one more than five minutes ahead of the Homebridge clock, is inactive too.
 
-A poll that returns no sample for a known monitor marks that monitor inactive. After three polls in a row that could not reach Airthings, or three in a row that Airthings rejected, every monitor goes inactive. The next good poll makes them active again.
+A poll that returns no sample for a monitor changes nothing: the last sample stays, and its age still decides. After three polls in a row that could not reach Airthings, or three in a row that Airthings rejected, every monitor goes inactive. The next good poll makes them active again.
 
 ## Removal
 

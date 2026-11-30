@@ -70,6 +70,10 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         }
         this.noteInactive(reason);
     }
+    /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
+    heldReading(now) {
+        return { ...this.reading, active: (0, sample_1.isFresh)(this.reading.recordedAt, now) };
+    }
     /** True when the latest sample is still inside the freshness window. */
     isLive() {
         return !this.unavailable && this.reading.active;
