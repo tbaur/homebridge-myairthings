@@ -8,7 +8,9 @@
  *
  * A sensor page and the token refresh are one poll. Retries inside a poll
  * do not exist. The next poll waits the interval, unless the client was
- * rejected or the hourly budget was spent.
+ * rejected or the hourly budget was spent. A rejected client is retried
+ * quickly at first, then at the interval, but never more often than every
+ * five minutes.
  */
 
 import type { CloudClient } from './api/client'
@@ -36,6 +38,7 @@ import { formatDuration } from './readings/report'
 import { forLog } from './utils/redact'
 
 const BACKOFF_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
+const SETTLED_BACKOFF_MS = 300_000
 
 interface SessionOptions {
   client: CloudClient
@@ -48,6 +51,11 @@ interface SessionOptions {
 export class CloudSession {
   private devices: ListedDevice[] | undefined
   private polls = 0
+  /**
+   * A device list was read, but no poll has completed with it yet. Removal
+   * waits for a fresh list, so the next completed poll still reports it.
+   */
+  private listUnreported = false
   /** Rejected-client polls in a row. Cleared only by an accepted poll. */
   private authStreak = 0
   private authOpen = false
@@ -93,12 +101,11 @@ export class CloudSession {
   }
 
   private async load(): Promise<CloudView> {
-    let deviceListFresh = false
     if (this.devices === undefined || this.polls % DEVICE_LIST_EVERY === 0) {
       try {
         const listed = retainSensors(await this.options.client.listDevices(), this.devices)
         this.devices = dedupe(listed, this.options.log)
-        deviceListFresh = true
+        this.listUnreported = true
         this.polls = 0
       } catch (error) {
         if (error instanceof NoAccountsError && this.devices !== undefined) {
@@ -109,11 +116,15 @@ export class CloudSession {
         throw error
       }
     }
+    // Count the poll before the sample read, so a failed read does not make
+    // the next poll fetch the account and device lists again.
+    this.polls += 1
     const accountIds = this.devices.map((device) => device.accountId)
     const batch = await this.options.client.listSamples(accountIds)
-    this.polls += 1
     this.logUnmapped(this.devices)
     this.logIgnored(batch.ignored)
+    const deviceListFresh = this.listUnreported
+    this.listUnreported = false
     return {
       deviceListFresh,
       ignored: batch.ignored,
@@ -137,7 +148,7 @@ export class CloudSession {
       this.authStreak += 1
       this.authOpen = true
       return {
-        waitMs: backoffMs(this.authStreak),
+        waitMs: backoffMs(this.authStreak, this.options.intervalMs),
         unreachable: this.authStreak >= FAILURES_BEFORE_STALE,
         authFailed: true,
         cloudOffline: false,
@@ -254,9 +265,9 @@ export class CloudSession {
   }
 }
 
-export function backoffMs(failures: number): number {
-  const index = Math.min(Math.max(failures, 1), BACKOFF_MS.length) - 1
-  return BACKOFF_MS[index] ?? BACKOFF_MS[BACKOFF_MS.length - 1] ?? 300_000
+/** The wait after this many rejected polls in a row: the ladder, then the interval, and at least five minutes. */
+export function backoffMs(failures: number, intervalMs: number): number {
+  return BACKOFF_MS[Math.max(failures, 1) - 1] ?? Math.max(intervalMs, SETTLED_BACKOFF_MS)
 }
 
 /** A poll that did not learn whether Airthings is up. The last signal rows stay. */

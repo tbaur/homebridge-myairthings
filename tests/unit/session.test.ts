@@ -6,7 +6,7 @@
  */
 
 import type { CloudClient } from '../../src/api/client'
-import { CloudSession } from '../../src/session'
+import { backoffMs, CloudSession } from '../../src/session'
 import { AuthError, ConnectionError, NoAccountsError, RateLimitedError } from '../../src/utils/errors'
 import type { ListedDevice, PluginLogger } from '../../src/types'
 
@@ -132,6 +132,52 @@ describe('CloudSession', () => {
     expect(stillRejected.cloudOffline).toBe(false)
     expect(stillRejected.waitMs).toBe(30_000)
     expect(log.lines.filter((line) => line.includes('rejected the client credentials'))).toHaveLength(1)
+  })
+
+  it('backs off a rejected client to the interval, and no faster than every five minutes', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 20].map((failures) => backoffMs(failures, 3_600_000) / 1000))
+      .toEqual([5, 15, 30, 60, 120, 300, 3_600, 3_600])
+    expect(backoffMs(7, 60_000)).toBe(300_000)
+    expect(backoffMs(0, 60_000)).toBe(5_000)
+  })
+
+  it('does not fetch the device list again after a failed sample read', async () => {
+    const listDevices = jest.fn().mockResolvedValue([PLUS])
+    const listSamples = jest.fn().mockRejectedValue(new ConnectionError('down'))
+    const session = new CloudSession({
+      client: client({ listDevices, listSamples }),
+      log: logger(),
+      intervalMs: 60_000,
+      now: () => 0,
+    })
+
+    for (let poll = 0; poll < 6; poll += 1) {
+      await session.poll()
+    }
+    expect(listSamples).toHaveBeenCalledTimes(6)
+    expect(listDevices).toHaveBeenCalledTimes(1)
+    await session.poll()
+    expect(listDevices).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a device list read by a failed poll on the next poll that completes', async () => {
+    const listSamples = jest.fn()
+      .mockRejectedValueOnce(new ConnectionError('down'))
+      .mockResolvedValue({ readings: new Map(), ignored: [] })
+    const session = new CloudSession({
+      client: client({ listSamples }),
+      log: logger(),
+      intervalMs: 300_000,
+      now: () => 0,
+    })
+
+    const failed = await session.poll()
+    const completed = await session.poll()
+    const later = await session.poll()
+
+    expect(failed.view).toBeUndefined()
+    expect(completed.view?.deviceListFresh).toBe(true)
+    expect(later.view?.deviceListFresh).toBe(false)
   })
 
   it('reports the cloud offline after three unreachable polls', async () => {
