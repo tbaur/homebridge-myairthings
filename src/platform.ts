@@ -24,7 +24,7 @@ import type { AccessoryHost } from './devices/host'
 import { CloudSession } from './session'
 import { DEFAULT_CO2_DETECTED_PPM, DEFAULT_NAME, PLATFORM_NAME, PLUGIN_NAME, readPluginVersion, UUID_PREFIX } from './settings'
 import type { CloudView, MonitorSnapshot, PluginLogger, PollOutcome, ResolvedConfig } from './types'
-import { parseAccessoryContext, resolvedDisplayName, writeContext } from './utils/context'
+import { parseAccessoryContext, writeContext } from './utils/context'
 import { planFor } from './readings/plan'
 import { ReadingReporter } from './readings/report'
 import { isFresh } from './readings/sample'
@@ -279,11 +279,9 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
 
   private adopt(accessory: PlatformAccessory, snapshot: MonitorSnapshot): void {
     const previous = parseAccessoryContext(accessory.context)
-    const apiName = homeKitName(snapshot.name, snapshot.serialNumber)
-    const display = homeKitName(
-      resolvedDisplayName(accessory.displayName, previous?.apiName, apiName),
-      snapshot.serialNumber,
-    )
+    // The Home app keeps a rename made there to itself, so the name published
+    // here is always the one from Airthings.
+    const display = homeKitName(snapshot.name, snapshot.serialNumber)
     if (accessory.displayName !== display) {
       accessory.updateDisplayName(display)
     }
@@ -295,7 +293,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       ? snapshot.reading
       : existing.heldReading(Date.now())
     const battery = previous?.reportsBattery === true || reading.batteryPercent !== undefined
-    writeContext(accessory, { ...snapshot, name: apiName, reading }, battery)
+    writeContext(accessory, { ...snapshot, reading }, battery)
     this.restored.set(accessory.UUID, accessory)
     const handler = existing ?? new MonitorAccessory({
       host: this,

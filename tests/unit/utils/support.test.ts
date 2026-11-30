@@ -6,7 +6,7 @@
  */
 
 import { DiagnosticsCollector } from '../../../src/diagnostics/collector'
-import { parseAccessoryContext, resolvedDisplayName } from '../../../src/utils/context'
+import { parseAccessoryContext } from '../../../src/utils/context'
 import { AuthError, describeError, RateLimitedError } from '../../../src/utils/errors'
 import { homeKitName, modelLabel } from '../../../src/utils/names'
 import { forLog, redactSecrets } from '../../../src/utils/redact'
@@ -35,12 +35,38 @@ describe('names and context', () => {
   it('labels a device type without a serial table', () => {
     expect(modelLabel('VIEW_PLUS')).toBe('View Plus')
     expect(modelLabel('')).toBe('Airthings')
-    expect(homeKitName(' Zone One\n', 'fallback')).toBe('Zone One')
   })
 
-  it('keeps a Home rename and follows an Airthings rename', () => {
-    expect(resolvedDisplayName('Zone One', 'Zone One', 'Cook')).toBe('Cook')
-    expect(resolvedDisplayName('My Zone One', 'Zone One', 'Cook')).toBe('My Zone One')
+  it.each([
+    [' Zone One\n', 'Zone One'],
+    ['Zone #2', 'Zone 2'],
+    ['Zone One!', 'Zone One'],
+    ['"Zone One"', 'Zone One'],
+    ['Zone One \u{1F33F}', 'Zone One'],
+    ['(Zone One)', 'Zone One'],
+    ["Player A's Zone", "Player A's Zone"],
+    ['Zone One, Two & Three', 'Zone One, Two & Three'],
+    ['Cafe\u0301', 'Caf\u00e9'],
+    ['\u0e42\u0e0b\u0e19\u0e2b\u0e19\u0e36\u0e48\u0e07', '\u0e42\u0e0b\u0e19\u0e2b\u0e19\u0e36\u0e48\u0e07'],
+    ['\u091c\u093c\u094b\u0928 \u090f\u0915', '\u091c\u093c\u094b\u0928 \u090f\u0915'],
+    ['\u{1F33F}\u{1F33F}', 'SERIAL0001'],
+    ['', 'SERIAL0001'],
+  ])('turns %j into the HomeKit name %j', (input, expected) => {
+    expect(homeKitName(input, 'SERIAL0001')).toBe(expected)
+  })
+
+  it('gives HomeKit a name it accepts, at most 64 characters, without a split character', () => {
+    const hap = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{Zs}\u2019'&!._:;()/,-]*[\p{L}\p{N}])?$/u
+    for (const input of ['x'.repeat(80), `${'x'.repeat(62)} y`, `${'x'.repeat(63)}\u{1D400}`, '#', '---']) {
+      const name = homeKitName(input, 'SERIAL0001')
+      expect({ input, valid: hap.test(name) }).toEqual({ input, valid: true })
+      expect(name.length).toBeLessThanOrEqual(64)
+      // A lone surrogate makes encodeURIComponent throw.
+      expect(() => encodeURIComponent(name)).not.toThrow()
+    }
+  })
+
+  it('reads a cached context and refuses a bad serial', () => {
     expect(parseAccessoryContext({ serialNumber: '2960000001', sensors: ['temp', 1] })?.sensors).toEqual(['temp'])
     expect(parseAccessoryContext({ serialNumber: '**' })).toBeUndefined()
   })
