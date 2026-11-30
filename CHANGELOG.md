@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.3](https://github.com/tbaur/homebridge-myairthings/compare/v1.1.2...v1.1.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* give monitors names that the Home app accepts ([#27](https://github.com/tbaur/homebridge-myairthings/issues/27)) ([b366d97](https://github.com/tbaur/homebridge-myairthings/commit/b366d97f37f09913afac630dfc216c62308ee43d))
+* keep monitors active between polls unless their sample is old ([#25](https://github.com/tbaur/homebridge-myairthings/issues/25)) ([dd73335](https://github.com/tbaur/homebridge-myairthings/commit/dd733358e000f067d2f0f33ec272f32df3cb5594))
+* name the failing Airthings call and stop redacting plain words ([#29](https://github.com/tbaur/homebridge-myairthings/issues/29)) ([f7879df](https://github.com/tbaur/homebridge-myairthings/commit/f7879df385c3d9b649a2c311f8e2b50558d1b546))
+* stop extra Airthings requests during outages and rejected logins ([#28](https://github.com/tbaur/homebridge-myairthings/issues/28)) ([cbc0126](https://github.com/tbaur/homebridge-myairthings/commit/cbc0126364eb3b115ae2287073a33445d3c0e2bb))
+
 ## [1.1.2](https://github.com/tbaur/homebridge-myairthings/compare/v1.1.1...v1.1.2) (2026-11-23)
 
 
