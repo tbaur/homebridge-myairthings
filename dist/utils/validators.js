@@ -10,16 +10,20 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.validateConfig = validateConfig;
 const settings_1 = require("../settings");
+const names_1 = require("./names");
+/** For `test`. A global pattern would carry `lastIndex` from one call to the next. */
 const CONTROL = /[\u0000-\u001F\u007F]/;
+const CONTROL_ALL = /[\u0000-\u001F\u007F]/g;
 function validateConfig(input) {
     const config = isRecord(input) ? input : {};
     const errors = [];
     const warnings = [];
+    const notes = [];
     const name = readName(config.name, warnings, errors);
-    const clientId = credential(config.clientId, 'AIRTHINGS_CLIENT_ID');
-    const clientSecret = credential(config.clientSecret, 'AIRTHINGS_CLIENT_SECRET');
+    const clientId = credential(config.clientId, 'clientId', 'AIRTHINGS_CLIENT_ID', notes);
+    const clientSecret = credential(config.clientSecret, 'clientSecret', 'AIRTHINGS_CLIENT_SECRET', notes);
     if (clientId === undefined && clientSecret === undefined) {
-        return { status: 'notConfigured', errors, warnings };
+        return { status: 'notConfigured', errors, warnings, notes };
     }
     if (clientId === undefined) {
         errors.push('clientId is missing');
@@ -39,7 +43,7 @@ function validateConfig(input) {
     const diagnosticsIntervalSec = readDiagnostics(config.diagnosticsInterval, warnings);
     const pagerdutySignals = readFlag(config.pagerdutySignals, 'pagerdutySignals', warnings);
     if (errors.length > 0 || clientId === undefined || clientSecret === undefined) {
-        return { status: 'invalid', errors, warnings };
+        return { status: 'invalid', errors, warnings, notes };
     }
     const resolved = {
         name,
@@ -51,7 +55,7 @@ function validateConfig(input) {
         diagnosticsIntervalSec,
         pagerdutySignals,
     };
-    return { status: 'ok', config: resolved, errors, warnings };
+    return { status: 'ok', config: resolved, errors, warnings, notes };
 }
 function readName(value, warnings, errors) {
     if (value === undefined || value === '') {
@@ -61,23 +65,29 @@ function readName(value, warnings, errors) {
         errors.push('name must be a string');
         return settings_1.DEFAULT_NAME;
     }
-    const cleaned = value.replace(CONTROL, '').trim();
+    const cleaned = value.replace(CONTROL_ALL, '').trim();
     if (cleaned.length > settings_1.MAX_NAME_LENGTH) {
-        const shortened = cleaned.slice(0, settings_1.MAX_NAME_LENGTH);
+        const shortened = (0, names_1.truncate)(cleaned);
         warnings.push(`platform name is longer than ${settings_1.MAX_NAME_LENGTH} characters and was shortened to "${shortened}"`);
         return shortened;
     }
     return cleaned.length > 0 ? cleaned : settings_1.DEFAULT_NAME;
 }
-function credential(value, envName) {
-    const fromEnv = process.env[envName];
-    if (typeof fromEnv === 'string' && fromEnv.trim().length > 0) {
-        return fromEnv.trim();
+/**
+ * The environment variable wins over the config. The log says which one was
+ * used, never the value, so a variable left in the service environment is
+ * not a silent surprise.
+ */
+function credential(value, name, envName, notes) {
+    const fromEnv = process.env[envName]?.trim() ?? '';
+    const fromConfig = typeof value === 'string' ? value.trim() : '';
+    if (fromEnv.length > 0) {
+        notes.push(fromConfig.length > 0
+            ? `${name} comes from ${envName}, which overrides the value in the config`
+            : `${name} comes from ${envName}`);
+        return fromEnv;
     }
-    if (typeof value === 'string' && value.trim().length > 0) {
-        return value.trim();
-    }
-    return undefined;
+    return fromConfig.length > 0 ? fromConfig : undefined;
 }
 function rejectSecret(value, name, errors) {
     if (value.length > 256) {

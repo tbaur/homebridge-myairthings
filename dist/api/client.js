@@ -45,7 +45,7 @@ class AirthingsClient {
         this.abortController = new AbortController();
     }
     async listDevices() {
-        const accounts = (0, parse_1.parseAccounts)((await this.authorized((0, urls_1.accountsUrl)())).body);
+        const accounts = (0, parse_1.parseAccounts)((await this.authorized((0, urls_1.accountsUrl)(), 'account list')).body);
         if (accounts.length === 0) {
             // No account id was read, so this is not an empty home. Cached monitors stay.
             this.options.log?.info('Airthings returned no accounts');
@@ -54,7 +54,7 @@ class AirthingsClient {
         const devices = [];
         let received = 0;
         for (const account of accounts) {
-            const parsed = (0, parse_1.parseDevices)((await this.authorized((0, urls_1.devicesUrl)(account.id))).body);
+            const parsed = (0, parse_1.parseDevices)((await this.authorized((0, urls_1.devicesUrl)(account.id), 'device list')).body);
             received += parsed.received;
             for (const serial of parsed.rejected) {
                 this.options.log?.warn(rejectedDeviceLine(serial));
@@ -92,7 +92,7 @@ class AirthingsClient {
         const ignored = [];
         for (let page = 1; page <= settings_1.MAX_SENSOR_PAGES; page += 1) {
             this.assertBudget();
-            const body = (await this.authorized((0, urls_1.sensorsUrl)(accountId, page))).body;
+            const body = (await this.authorized((0, urls_1.sensorsUrl)(accountId, page), `sensors page ${page}`)).body;
             const parsed = (0, parse_1.parseSensors)(body, sample_1.parseRecordedAt);
             for (const record of parsed.results) {
                 const normalized = (0, sample_1.normalizeSample)(record, this.now());
@@ -112,21 +112,26 @@ class AirthingsClient {
             throw new errors_1.RateLimitedError(wait);
         }
     }
-    async authorized(url, allowRetry = true) {
+    /** A GET with the access token. `operation` names the call in an error, never the URL. */
+    async authorized(url, operation, allowRetry = true) {
         await this.ensureToken();
         const token = this.token;
         if (token === undefined) {
             throw new errors_1.AuthError();
         }
         try {
-            return await this.call('GET', url, undefined, {
-                authorization: `${token.type} ${token.value}`,
+            return await this.call({
+                method: 'GET',
+                url,
+                operation,
+                headers: { authorization: `${token.type} ${token.value}` },
+                tracksBudget: true,
             });
         }
         catch (error) {
             if (allowRetry && error instanceof errors_1.AuthError && this.token !== undefined) {
                 this.token = undefined;
-                return this.authorized(url, false);
+                return this.authorized(url, operation, false);
             }
             throw error;
         }
@@ -151,11 +156,19 @@ class AirthingsClient {
      */
     async requestToken() {
         try {
-            return await this.call('POST', settings_1.TOKEN_URL, {
-                grant_type: 'client_credentials',
-                client_id: this.options.clientId,
-                client_secret: this.options.clientSecret,
-                scope: [settings_1.TOKEN_SCOPE],
+            return await this.call({
+                method: 'POST',
+                url: settings_1.TOKEN_URL,
+                operation: 'token request',
+                body: {
+                    grant_type: 'client_credentials',
+                    client_id: this.options.clientId,
+                    client_secret: this.options.clientSecret,
+                    scope: [settings_1.TOKEN_SCOPE],
+                },
+                // The token host is not the consumer API. Its headers say nothing
+                // about the consumer API's hourly budget.
+                tracksBudget: false,
             });
         }
         catch (error) {
@@ -165,19 +178,33 @@ class AirthingsClient {
             throw error;
         }
     }
-    async call(method, url, body, headers) {
-        const response = await this.transport({
-            method,
-            url,
-            body,
-            headers,
-            connectTimeoutMs: settings_1.CONNECT_TIMEOUT_MS,
-            totalTimeoutMs: settings_1.REQUEST_TIMEOUT_MS,
-            maxBytes: settings_1.MAX_RESPONSE_BYTES,
-            signal: this.abortController.signal,
-        });
-        this.note(response.headers);
-        return this.interpret(response);
+    async call(request) {
+        let response;
+        try {
+            response = await this.transport({
+                method: request.method,
+                url: request.url,
+                body: request.body,
+                headers: request.headers,
+                connectTimeoutMs: settings_1.CONNECT_TIMEOUT_MS,
+                totalTimeoutMs: settings_1.REQUEST_TIMEOUT_MS,
+                maxBytes: settings_1.MAX_RESPONSE_BYTES,
+                signal: this.abortController.signal,
+            });
+        }
+        catch (error) {
+            if (error instanceof errors_1.ConnectionError) {
+                throw new errors_1.ConnectionError(request.operation, { cause: error });
+            }
+            if (error instanceof errors_1.ProtocolError) {
+                throw new errors_1.ProtocolError(request.operation, { cause: error });
+            }
+            throw error;
+        }
+        if (request.tracksBudget) {
+            this.note(response.headers);
+        }
+        return this.interpret(response, request.operation, request.tracksBudget);
     }
     note(headers) {
         const remaining = headerNumber(headers, 'x-ratelimit-remaining');
@@ -190,16 +217,19 @@ class AirthingsClient {
             this.notBefore = Math.max(this.notBefore, this.now() + wait);
         }
     }
-    interpret(response) {
+    interpret(response, operation, tracksBudget) {
         if (response.status === 401 || response.status === 403) {
             throw new errors_1.AuthError();
         }
         if (response.status === 429) {
-            const waited = this.blockedForMs(this.now());
+            // A host outside the budget still says how long to wait for itself.
+            const waited = tracksBudget
+                ? this.blockedForMs(this.now())
+                : (0, rate_limit_1.rateLimitWaitMs)(response.headers, this.now()) ?? 0;
             throw new errors_1.RateLimitedError(waited > 0 ? waited : settings_1.DEFAULT_RATE_LIMIT_WAIT_MS);
         }
         if (response.status < 200 || response.status >= 300) {
-            throw new errors_1.HttpStatusError(response.status);
+            throw new errors_1.HttpStatusError(response.status, operation);
         }
         return response;
     }

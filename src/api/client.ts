@@ -26,7 +26,7 @@ import {
   TOKEN_URL,
 } from '../settings'
 import type { ListedDevice, NormalizedReading, PluginLogger } from '../types'
-import { AuthError, HttpStatusError, NoAccountsError, RateLimitedError } from '../utils/errors'
+import { AuthError, ConnectionError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../utils/errors'
 import { forLog } from '../utils/redact'
 
 export interface SampleBatch {
@@ -34,13 +34,13 @@ export interface SampleBatch {
   ignored: readonly string[]
 }
 
-/** What the session needs from the API. */
 /** The hourly request budget from the last response that reported it. */
 export interface RateBudget {
   remaining: number
   limit?: number
 }
 
+/** What the session needs from the API. */
 export interface CloudClient {
   blockedForMs(now: number): number
   rateBudget?(): RateBudget | undefined
@@ -91,7 +91,7 @@ export class AirthingsClient implements CloudClient {
   }
 
   async listDevices(): Promise<ListedDevice[]> {
-    const accounts = parseAccounts((await this.authorized(accountsUrl())).body)
+    const accounts = parseAccounts((await this.authorized(accountsUrl(), 'account list')).body)
     if (accounts.length === 0) {
       // No account id was read, so this is not an empty home. Cached monitors stay.
       this.options.log?.info('Airthings returned no accounts')
@@ -100,7 +100,7 @@ export class AirthingsClient implements CloudClient {
     const devices: ListedDevice[] = []
     let received = 0
     for (const account of accounts) {
-      const parsed = parseDevices((await this.authorized(devicesUrl(account.id))).body)
+      const parsed = parseDevices((await this.authorized(devicesUrl(account.id), 'device list')).body)
       received += parsed.received
       for (const serial of parsed.rejected) {
         this.options.log?.warn(rejectedDeviceLine(serial))
@@ -140,7 +140,7 @@ export class AirthingsClient implements CloudClient {
     const ignored: string[] = []
     for (let page = 1; page <= MAX_SENSOR_PAGES; page += 1) {
       this.assertBudget()
-      const body = (await this.authorized(sensorsUrl(accountId, page))).body
+      const body = (await this.authorized(sensorsUrl(accountId, page), `sensors page ${page}`)).body
       const parsed = parseSensors(body, parseRecordedAt)
       for (const record of parsed.results) {
         const normalized = normalizeSample(record, this.now())
@@ -162,20 +162,25 @@ export class AirthingsClient implements CloudClient {
     }
   }
 
-  private async authorized(url: string, allowRetry = true): Promise<HttpResponse> {
+  /** A GET with the access token. `operation` names the call in an error, never the URL. */
+  private async authorized(url: string, operation: string, allowRetry = true): Promise<HttpResponse> {
     await this.ensureToken()
     const token = this.token
     if (token === undefined) {
       throw new AuthError()
     }
     try {
-      return await this.call('GET', url, undefined, {
-        authorization: `${token.type} ${token.value}`,
+      return await this.call({
+        method: 'GET',
+        url,
+        operation,
+        headers: { authorization: `${token.type} ${token.value}` },
+        tracksBudget: true,
       })
     } catch (error) {
       if (allowRetry && error instanceof AuthError && this.token !== undefined) {
         this.token = undefined
-        return this.authorized(url, false)
+        return this.authorized(url, operation, false)
       }
       throw error
     }
@@ -202,11 +207,19 @@ export class AirthingsClient implements CloudClient {
    */
   private async requestToken(): Promise<HttpResponse> {
     try {
-      return await this.call('POST', TOKEN_URL, {
-        grant_type: 'client_credentials',
-        client_id: this.options.clientId,
-        client_secret: this.options.clientSecret,
-        scope: [TOKEN_SCOPE],
+      return await this.call({
+        method: 'POST',
+        url: TOKEN_URL,
+        operation: 'token request',
+        body: {
+          grant_type: 'client_credentials',
+          client_id: this.options.clientId,
+          client_secret: this.options.clientSecret,
+          scope: [TOKEN_SCOPE],
+        },
+        // The token host is not the consumer API. Its headers say nothing
+        // about the consumer API's hourly budget.
+        tracksBudget: false,
       })
     } catch (error) {
       if (error instanceof HttpStatusError && error.status === 400) {
@@ -216,24 +229,39 @@ export class AirthingsClient implements CloudClient {
     }
   }
 
-  private async call(
-    method: 'GET' | 'POST',
-    url: string,
-    body?: unknown,
-    headers?: Readonly<Record<string, string>>,
-  ): Promise<HttpResponse> {
-    const response = await this.transport({
-      method,
-      url,
-      body,
-      headers,
-      connectTimeoutMs: CONNECT_TIMEOUT_MS,
-      totalTimeoutMs: REQUEST_TIMEOUT_MS,
-      maxBytes: MAX_RESPONSE_BYTES,
-      signal: this.abortController.signal,
-    })
-    this.note(response.headers)
-    return this.interpret(response)
+  private async call(request: {
+    method: 'GET' | 'POST'
+    url: string
+    operation: string
+    body?: unknown
+    headers?: Readonly<Record<string, string>>
+    tracksBudget: boolean
+  }): Promise<HttpResponse> {
+    let response: HttpResponse
+    try {
+      response = await this.transport({
+        method: request.method,
+        url: request.url,
+        body: request.body,
+        headers: request.headers,
+        connectTimeoutMs: CONNECT_TIMEOUT_MS,
+        totalTimeoutMs: REQUEST_TIMEOUT_MS,
+        maxBytes: MAX_RESPONSE_BYTES,
+        signal: this.abortController.signal,
+      })
+    } catch (error) {
+      if (error instanceof ConnectionError) {
+        throw new ConnectionError(request.operation, { cause: error })
+      }
+      if (error instanceof ProtocolError) {
+        throw new ProtocolError(request.operation, { cause: error })
+      }
+      throw error
+    }
+    if (request.tracksBudget) {
+      this.note(response.headers)
+    }
+    return this.interpret(response, request.operation, request.tracksBudget)
   }
 
   private note(headers: HttpResponse['headers']): void {
@@ -248,16 +276,19 @@ export class AirthingsClient implements CloudClient {
     }
   }
 
-  private interpret(response: HttpResponse): HttpResponse {
+  private interpret(response: HttpResponse, operation: string, tracksBudget: boolean): HttpResponse {
     if (response.status === 401 || response.status === 403) {
       throw new AuthError()
     }
     if (response.status === 429) {
-      const waited = this.blockedForMs(this.now())
+      // A host outside the budget still says how long to wait for itself.
+      const waited = tracksBudget
+        ? this.blockedForMs(this.now())
+        : rateLimitWaitMs(response.headers, this.now()) ?? 0
       throw new RateLimitedError(waited > 0 ? waited : DEFAULT_RATE_LIMIT_WAIT_MS)
     }
     if (response.status < 200 || response.status >= 300) {
-      throw new HttpStatusError(response.status)
+      throw new HttpStatusError(response.status, operation)
     }
     return response
   }

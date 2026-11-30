@@ -27,7 +27,8 @@ export declare class ProtocolError extends Error {
 /** A completed HTTP response whose status is not a success. */
 export declare class HttpStatusError extends Error {
     readonly status: number;
-    constructor(status: number);
+    /** `operation` names the call, such as `sensors page 1`. Never a URL: it can hold an account id. */
+    constructor(status: number, operation?: string);
 }
 /** The account list had no usable id. Not an empty home, and not an outage. */
 export declare class NoAccountsError extends Error {

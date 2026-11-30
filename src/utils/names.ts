@@ -36,7 +36,7 @@ function clean(value: string): string {
 }
 
 /** Shorten to the HomeKit limit without cutting a character in half. */
-function truncate(value: string): string {
+export function truncate(value: string): string {
   let result = ''
   for (const character of value) {
     if (result.length + character.length > MAX_NAME_LENGTH) {

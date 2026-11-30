@@ -24,7 +24,7 @@ The [README](../README.md) covers installation. This page covers settings and be
 | `diagnosticsInterval` | 0 | Seconds between health lines, up to 3600. 0 is off. Values from 1 to 29 use 30. |
 | `pagerdutySignals` | false | Write alert conditions for homebridge-pagerduty. See [PagerDuty](#pagerduty). |
 
-The environment variables `AIRTHINGS_CLIENT_ID` and `AIRTHINGS_CLIENT_SECRET` override `clientId` and `clientSecret` when they are set.
+The environment variables `AIRTHINGS_CLIENT_ID` and `AIRTHINGS_CLIENT_SECRET` override `clientId` and `clientSecret` when they are set. The log says at startup when one of them is used.
 
 With no client id and no client secret, the plugin does not start and leaves cached accessories alone. A value it cannot use disables the plugin. Cached accessories then stay in their rooms and show No Response until the config is fixed.
 

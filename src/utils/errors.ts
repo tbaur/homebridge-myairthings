@@ -73,8 +73,9 @@ export class ProtocolError extends Error {
 export class HttpStatusError extends Error {
   readonly status: number
 
-  constructor(status: number) {
-    super(`Airthings returned ${status}`)
+  /** `operation` names the call, such as `sensors page 1`. Never a URL: it can hold an account id. */
+  constructor(status: number, operation?: string) {
+    super(operation === undefined ? `Airthings returned ${status}` : `Airthings ${operation} returned ${status}`)
     this.name = 'HttpStatusError'
     this.status = status
   }

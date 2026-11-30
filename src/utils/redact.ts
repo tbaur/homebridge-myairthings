@@ -22,15 +22,22 @@ const SECRET_FIELDS = [
   'access_token',
   'accessToken',
   'refresh_token',
-  'authorization',
-  'Authorization',
 ]
 
 const KEYED = new RegExp(`("?(?:${SECRET_FIELDS.join('|')})"?\\s*[:=]\\s*)"?[^\\s"',}&]+"?`, 'gi')
 
-const BEARER = /Bearer\s+[A-Za-z0-9._~+/-]+=*/gi
+/** An authorization header or field: the scheme, if any, and the credential after it. */
+const AUTHORIZATION = /("?authorization"?\s*[:=]\s*)"?(?:[A-Za-z]+\s+)?[^\s"',}&]+"?/gi
 
-const BASIC = /Basic\s+[A-Za-z0-9+/=]+/gi
+/**
+ * A scheme followed by something that looks like a credential: eight or more
+ * characters with a digit or symbol in them, or a long run of letters. A
+ * word after "Bearer" or "Basic" is ordinary text, such as a monitor named
+ * "Basic Sensor", and stays.
+ */
+const BEARER = /\bBearer\s+(?:(?=[A-Za-z]*[0-9._~+/-])[A-Za-z0-9._~+/-]{8,}|[A-Za-z]{16,})=*/gi
+
+const BASIC = /\bBasic\s+(?:(?=[A-Za-z]*[0-9+/])[A-Za-z0-9+/]{8,}|[A-Za-z]{16,})={0,2}/gi
 
 /** A JWT: three base64url segments. */
 const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g
@@ -50,7 +57,7 @@ function replaceAll(value: string, patterns: readonly RegExp[]): string {
 
 /** Remove a secret that sits next to its field name. Safe on our own log lines. */
 export function redactSecrets(value: string): string {
-  return replaceAll(value, [KEYED, BEARER, BASIC, JWT])
+  return replaceAll(value, [AUTHORIZATION, KEYED, BEARER, BASIC, JWT])
 }
 
 /**

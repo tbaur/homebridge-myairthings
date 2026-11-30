@@ -46,6 +46,8 @@ export interface ConfigResult {
   config?: ResolvedConfig
   errors: string[]
   warnings: string[]
+  /** Facts about the config worth one info line, such as where a credential came from. */
+  notes: string[]
 }
 
 /** One monitor as the device list describes it. */

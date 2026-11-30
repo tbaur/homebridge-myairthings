@@ -15,12 +15,12 @@ export interface SampleBatch {
     readings: ReadonlyMap<string, NormalizedReading>;
     ignored: readonly string[];
 }
-/** What the session needs from the API. */
 /** The hourly request budget from the last response that reported it. */
 export interface RateBudget {
     remaining: number;
     limit?: number;
 }
+/** What the session needs from the API. */
 export interface CloudClient {
     blockedForMs(now: number): number;
     rateBudget?(): RateBudget | undefined;
@@ -52,6 +52,7 @@ export declare class AirthingsClient implements CloudClient {
     listSamples(accountIds: readonly string[]): Promise<SampleBatch>;
     private sensorPages;
     private assertBudget;
+    /** A GET with the access token. `operation` names the call in an error, never the URL. */
     private authorized;
     private ensureToken;
     /**

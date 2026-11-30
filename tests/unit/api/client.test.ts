@@ -11,7 +11,7 @@ import { rateLimitWaitMs } from '../../../src/api/rate-limit'
 import { parseAccounts, parseDevices, parseSensors, parseToken } from '../../../src/api/parse'
 import { accountsUrl, devicesUrl, sensorsUrl } from '../../../src/api/urls'
 import { parseRecordedAt } from '../../../src/readings/sample'
-import { AuthError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../../../src/utils/errors'
+import { AuthError, ConnectionError, describeError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../../../src/utils/errors'
 import { fakeClientId, fakeClientSecret } from '../../helpers/secrets'
 
 const ACCOUNT = '00000000-0000-0000-0000-000000000001'
@@ -190,7 +190,7 @@ describe('AirthingsClient', () => {
         ? json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
         : json(302, {})
     ))
-    await expect(redirecting.listDevices()).rejects.toThrow('Airthings returned 302')
+    await expect(redirecting.listDevices()).rejects.toThrow('Airthings account list returned 302')
 
     const empty = client((request) => (
       request.url.endsWith('/token')
@@ -202,6 +202,66 @@ describe('AirthingsClient', () => {
     const denied = client(() => json(401, { access_token: 'should-not-leak' }))
     await expect(denied.listDevices()).rejects.toBeInstanceOf(AuthError)
     await expect(denied.listDevices()).rejects.not.toThrow('should-not-leak')
+  })
+
+  it('names the call that failed, without its URL', async () => {
+    const timedOut = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      throw new ConnectionError('request timed out after 30000ms')
+    })
+    const error: unknown = await timedOut.listSamples([ACCOUNT]).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ConnectionError)
+    expect(describeError(error)).toBe('sensors page 1: request timed out after 30000ms')
+
+    const missing = client((request) => (
+      request.url.endsWith('/token')
+        ? json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+        : json(404, {})
+    ))
+    const status: unknown = await missing.listSamples([ACCOUNT]).catch((caught: unknown) => caught)
+    expect(describeError(status)).toBe('Airthings sensors page 1 returned 404')
+    expect(describeError(status)).not.toContain(ACCOUNT)
+  })
+
+  it('does not let rate-limit headers from the token host block the consumer API', async () => {
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 }, {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(Date.parse('2026-01-01T01:00:00Z') / 1000),
+        })
+      }
+      return json(200, { hasNext: false, results: [] })
+    })
+    await api.listSamples([ACCOUNT])
+    expect(api.blockedForMs(Date.parse('2026-01-01T00:00:00Z'))).toBe(0)
+    expect(api.rateBudget()).toBeUndefined()
+  })
+
+  it('waits as long as the token host asks after a 429, without blocking the consumer API', async () => {
+    const api = client((request) => (
+      request.url.endsWith('/token')
+        ? json(429, {}, { 'retry-after': '600' })
+        : json(200, { hasNext: false, results: [] })
+    ))
+    const error: unknown = await api.listSamples([ACCOUNT]).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(RateLimitedError)
+    expect(error).toMatchObject({ retryAfterMs: 600_000 })
+    expect(api.blockedForMs(Date.parse('2026-01-01T00:00:00Z'))).toBe(0)
+  })
+
+  it('names the call when a response is too large', async () => {
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      throw new ProtocolError('response exceeds 262144 bytes')
+    })
+    const error: unknown = await api.listSamples([ACCOUNT]).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ProtocolError)
+    expect(describeError(error)).toBe('sensors page 1: response exceeds 262144 bytes')
   })
 
   it('treats a 400 from the token endpoint as a rejected client, and a 400 elsewhere as a status', async () => {

@@ -74,6 +74,9 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     running.add(api)
     const result = validateConfig(platformConfig)
+    for (const note of result.notes) {
+      this.log.info(note)
+    }
     for (const warning of result.warnings) {
       this.log.warn(warning)
     }
