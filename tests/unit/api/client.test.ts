@@ -41,6 +41,19 @@ describe('rate limit headers', () => {
     expect(rateLimitWaitMs({ 'retry-after': '15' }, now)).toBe(15_000)
     expect(rateLimitWaitMs({ 'x-ratelimit-remaining': '4' }, now)).toBeUndefined()
   })
+
+  it('reads a reset or retry time in every form a server sends', () => {
+    expect(rateLimitWaitMs({ 'retry-after': new Date(now + 20_000).toUTCString() }, now)).toBe(20_000)
+    expect(rateLimitWaitMs({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now + 45_000) }, now)).toBe(45_000)
+    expect(rateLimitWaitMs({ 'x-ratelimit-retry-after': ['7', '9'] }, now)).toBe(7_000)
+  })
+
+  it('never waits a negative time or longer than the cap, and has a default', () => {
+    expect(rateLimitWaitMs({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((now / 1000) - 30) }, now)).toBe(0)
+    expect(rateLimitWaitMs({ 'retry-after': '86400' }, now)).toBe(15 * 60_000)
+    expect(rateLimitWaitMs({ 'x-ratelimit-remaining': '0' }, now)).toBe(60_000)
+    expect(rateLimitWaitMs({ 'retry-after': 'soon' }, now)).toBe(60_000)
+  })
 })
 
 describe('parse', () => {
