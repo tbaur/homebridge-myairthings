@@ -20,7 +20,7 @@ View Plus, View Radon, Wave Mini, or every monitor on the account.
 
 ## Proposed Solution
 
-How do you think this could be implemented? See [docs/API.md](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/API.md) for the consumer API this plugin calls, and [docs/FEATURES.md](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/FEATURES.md#out-of-scope) for what is out of scope.
+How do you think this could be implemented? See [docs/API.md](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/API.md) for the consumer API this plugin calls, and the [README](https://github.com/tbaur/homebridge-myairthings#out-of-scope) for what is out of scope.
 
 ## Alternatives Considered
 
