@@ -48,7 +48,7 @@ HomeKit wants VOC as a mass. Airthings reports ppb and does not publish a molar 
 
 ## Rate limit and paging
 
-Airthings allows 120 requests an hour per account, shared by the account, device, and sensor calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll and then every sixth successful poll. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80.
+Airthings allows 120 requests an hour per account, shared by the account, device, and sensor calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll and then every sixth poll. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80.
 
 `X-RateLimit-Remaining` and `X-RateLimit-Reset` are honored. After a 429, the plugin waits for `Retry-After` or `X-RateLimit-Retry-After`, or 60 seconds when neither is sent. A wait is capped at 15 minutes.
 
@@ -58,7 +58,7 @@ Sensor pages hold 50 records. The plugin reads at most five pages per account, a
 
 | Answer | What the plugin does |
 | --- | --- |
-| 400, 401, or 403 from the token request | The client is rejected. Airthings answers a wrong secret with 400, not 401. The plugin retries with a growing wait. |
+| 400, 401, or 403 from the token request | The client is rejected. Airthings answers a wrong secret with 400, not 401. The plugin retries after 5 seconds, then waits longer each time until it reaches the poll interval. It never retries more often than every five minutes after that. |
 | 401 or 403 on another call | The plugin gets a new token and tries once more. A second refusal means the client is rejected. |
 | Network failure, unreadable response, 408, or 5xx | Airthings is unreachable for this poll. The next poll is at the normal interval. |
 | 429 | The plugin waits as described above. |

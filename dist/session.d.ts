@@ -8,7 +8,9 @@
  *
  * A sensor page and the token refresh are one poll. Retries inside a poll
  * do not exist. The next poll waits the interval, unless the client was
- * rejected or the hourly budget was spent.
+ * rejected or the hourly budget was spent. A rejected client is retried
+ * quickly at first, then at the interval, but never more often than every
+ * five minutes.
  */
 import type { CloudClient } from './api/client';
 import type { PluginLogger, PollOutcome } from './types';
@@ -23,6 +25,11 @@ export declare class CloudSession {
     private readonly options;
     private devices;
     private polls;
+    /**
+     * A device list was read, but no poll has completed with it yet. Removal
+     * waits for a fresh list, so the next completed poll still reports it.
+     */
+    private listUnreported;
     /** Rejected-client polls in a row. Cleared only by an accepted poll. */
     private authStreak;
     private authOpen;
@@ -47,5 +54,6 @@ export declare class CloudSession {
     private logIgnored;
     private now;
 }
-export declare function backoffMs(failures: number): number;
+/** The wait after this many rejected polls in a row: the ladder, then the interval, and at least five minutes. */
+export declare function backoffMs(failures: number, intervalMs: number): number;
 export {};
