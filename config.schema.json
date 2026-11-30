@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "singular": true,
   "headerDisplay": "Every Airthings monitor on the account becomes one air-quality accessory. Apple Home shows the readings it understands. Eve shows radon, pressure, and the rest. The Good / Fair / Poor tile is radon, on every monitor that reports radon.",
-  "footerDisplay": "The client secret is stored in the Homebridge configuration file, like every Homebridge credential, and is never written to the log. Create the client at the Airthings consumer dashboard. The [documentation](https://github.com/tbaur/homebridge-myairthings#readme) explains each setting.",
+  "footerDisplay": "The client secret is stored in the Homebridge configuration file, like every Homebridge credential, and is never written to the log. Create the client at the Airthings consumer dashboard. The [documentation](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/README-DETAILED.md#settings) explains each setting.",
   "schema": {
     "type": "object",
     "required": ["name"],
@@ -51,7 +51,7 @@
         "title": "Debug Logging",
         "type": "boolean",
         "default": false,
-        "description": "Logs a debug line after each poll that reads samples: monitors, new and unchanged samples, monitors without a sample, the wait until the next poll, and the hourly request budget. Homebridge shows it only in debug mode."
+        "description": "Logs a summary line after each poll. Homebridge shows it only in debug mode."
       },
       "diagnosticsInterval": {
         "title": "Diagnostics Interval (seconds)",
@@ -68,7 +68,7 @@
         "title": "Send Signals to PagerDuty",
         "type": "boolean",
         "default": false,
-        "description": "Write this plugin's alert conditions to homebridge-pagerduty's signal store. Then allow homebridge-myairthings to page in homebridge-pagerduty's settings. Needs Node 22.13 or later."
+        "description": "Write this plugin's alert conditions to homebridge-pagerduty's signal store. Then allow homebridge-myairthings to page in homebridge-pagerduty's settings."
       }
     }
   },

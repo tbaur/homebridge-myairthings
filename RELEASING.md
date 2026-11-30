@@ -10,21 +10,12 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 4. **release-please opens a Release PR** titled `chore(main): release X.Y.Z`. Several merged PRs are batched into one.
 5. **Read its diff.** It must change exactly four files. See [Read the Release PR diff](#read-the-release-pr-diff).
 6. **Approve its checks.** They are held and will not run on their own. See [Approve the Release PR checks](#approve-the-release-pr-checks).
-7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs the `publish` job (install with `--ignore-scripts` → build → lint → test → `npm publish --dry-run` → `npm publish` with provenance and `--access public`) on Node 24.
+7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs its `publish` job, which builds, lints, tests, and publishes to npm with provenance.
 8. **Confirm it landed:** `npm view homebridge-myairthings version`. The registry can lag a few minutes behind a successful publish.
 
 ## Before a release
 
-The test suite never calls Airthings, so it cannot tell you that the consumer API still behaves the way this plugin assumes. Before a release that changes the client, the token request, or how a sample is read, run one read-only poll against your own account:
-
-```bash
-npm run build
-node scripts/smoke.js
-```
-
-Confirm that every monitor prints a tile word, that a radon monitor's word comes from radon, and that no `missing` line appears. [scripts/README.md](scripts/README.md) explains the output.
-
-Do not edit `CHANGELOG.md` by hand. release-please writes it on the Release PR. Do not add a version section by hand.
+The test suite never calls Airthings. Before a release that changes what is requested from Airthings or how a sample is read, run the [smoke test](scripts/README.md) against your own account and confirm that every monitor prints a tile word and no `missing` line.
 
 ## Approve the Release PR checks
 
@@ -52,14 +43,12 @@ A healthy Release PR changes exactly four files: `package.json`, `package-lock.j
 
 ## Version bumps
 
-| PR title prefix | Example | Version bump, once the package is 1.0.0 or newer |
+| PR title prefix | Example | Version bump |
 | --- | --- | --- |
 | `fix:` | `fix: honor Retry-After given as a date` | patch (1.0.0 → 1.0.1) |
 | `feat:` | `feat: show mold risk on the tile` | minor (1.0.0 → 1.1.0) |
 | `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer | `feat!: drop Node 22` | major (1.0.0 → 2.0.0) |
 | `chore:`, `docs:`, `refactor:`, `test:`, `ci:` | `docs: fix a log line` | no release |
-
-`bump-minor-pre-major` and `bump-patch-for-minor-pre-major` in `release-please-config.json` apply only while the version is below 1.0.0. Below that line, a `feat:` bumps the minor and a `fix:` bumps the patch. From 1.0.0 on, the table above applies.
 
 A `Release-As: X.Y.Z` footer on the squash commit forces that version. release-please reads the newest commit first and keeps the first footer it finds.
 
