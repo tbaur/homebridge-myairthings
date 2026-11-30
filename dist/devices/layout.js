@@ -108,8 +108,7 @@ function requireService(accessory, type, name) {
     if (existing !== undefined) {
         return existing;
     }
-    const created = new type(name);
-    return accessory.addService(created);
+    return accessory.addService(new type(name));
 }
 function forget(service, characteristic) {
     if (!service.testCharacteristic(characteristic)) {

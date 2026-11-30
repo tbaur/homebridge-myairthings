@@ -15,13 +15,12 @@
  * returns the same sample again, writes nothing.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ReadingReporter = exports.LOW_BATTERY_PERCENT = void 0;
+exports.ReadingReporter = void 0;
 exports.formatAgo = formatAgo;
 exports.formatDuration = formatDuration;
+const settings_1 = require("../settings");
 const redact_1 = require("../utils/redact");
 const quality_1 = require("./quality");
-/** Battery level HomeKit reports as low. */
-exports.LOW_BATTERY_PERCENT = 10;
 /** A battery line is written each time the level falls this far below the last one logged. */
 const BATTERY_STEP_PERCENT = 5;
 /** Below this level the step shrinks, so a battery near empty is logged more often. */
@@ -95,7 +94,7 @@ class ReadingReporter {
         let batteryMark = previous?.batteryMark;
         if (reading.batteryPercent !== undefined) {
             const percent = Math.round(reading.batteryPercent);
-            const isLow = percent <= exports.LOW_BATTERY_PERCENT;
+            const isLow = percent <= settings_1.LOW_BATTERY_PERCENT;
             const step = percent < BATTERY_NEAR_EMPTY_PERCENT ? BATTERY_NEAR_EMPTY_STEP_PERCENT : BATTERY_STEP_PERCENT;
             const dropped = batteryMark !== undefined && percent <= batteryMark - step;
             if (isLow !== batteryLow) {

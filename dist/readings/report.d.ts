@@ -14,8 +14,6 @@
  * returns the same sample again, writes nothing.
  */
 import type { NormalizedReading, SensorPlan } from '../types';
-/** Battery level HomeKit reports as low. */
-export declare const LOW_BATTERY_PERCENT = 10;
 export interface ReportInput {
     serialNumber: string;
     /** The HomeKit name, which the user may have changed. */

@@ -10,13 +10,13 @@
  * waits on the network.
  */
 
-import type { Characteristic, CharacteristicValue, HAP, PlatformAccessory, Service, WithUUID } from 'homebridge'
+import type { CharacteristicValue, HAP, PlatformAccessory, Service } from 'homebridge'
 
 import { airQuality } from '../readings/quality'
 import { inactiveReason, isFresh } from '../readings/sample'
-import { STALE_AFTER_MS } from '../settings'
+import { LOW_BATTERY_PERCENT, STALE_AFTER_MS } from '../settings'
 import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
-import { BaseAccessory, type MonitorInit } from './base-accessory'
+import { BaseAccessory, type CharacteristicKey, type MonitorInit } from './base-accessory'
 import { ensureCustom, MOLD, PM1, PRESSURE, PRESSURE_SPEC, RADON_LONG, RADON_LONG_SPEC, RADON_SHORT, RADON_SHORT_SPEC, SOUND, VOC_PPB } from './eve'
 import { arrangeServices, placePressure, type ArrangedServices } from './layout'
 import { forLog } from '../utils/redact'
@@ -222,7 +222,7 @@ export class MonitorAccessory extends BaseAccessory {
     const { Characteristic } = this.host.hap
     const level = Math.round(clamp(this.reading.batteryPercent, 0, 100))
     this.publish(service, Characteristic.BatteryLevel, level)
-    this.publish(service, Characteristic.StatusLowBattery, level <= 10
+    this.publish(service, Characteristic.StatusLowBattery, level <= LOW_BATTERY_PERCENT
       ? Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW
       : Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL)
     this.publish(service, Characteristic.ChargingState, Characteristic.ChargingState.NOT_CHARGING)
@@ -239,7 +239,7 @@ export class MonitorAccessory extends BaseAccessory {
 
   private publishOptional(input: {
     service: Service
-    characteristic: Parameters<BaseAccessory['publish']>[1]
+    characteristic: CharacteristicKey
     value: number | undefined
     min: number
     max: number
@@ -277,10 +277,7 @@ export class MonitorAccessory extends BaseAccessory {
   private failReads(): void {
     for (const service of this.accessory.services) {
       for (const characteristic of service.characteristics) {
-        characteristic.onGet(() => {
-          this.requireAvailable()
-          return characteristic.value as CharacteristicValue
-        })
+        characteristic.onGet(() => this.noResponse())
       }
     }
   }
@@ -316,11 +313,10 @@ export function readingFromAccessory(accessory: PlatformAccessory, hap: HAP): Pa
   }
 }
 
-function readNumber(service: Service | undefined, characteristic: string | WithUUID<typeof Characteristic>): number | undefined {
-  const lookup = characteristic as never
-  if (service === undefined || !service.testCharacteristic(lookup)) {
+function readNumber(service: Service | undefined, characteristic: CharacteristicKey): number | undefined {
+  if (service === undefined || !service.testCharacteristic(characteristic)) {
     return undefined
   }
-  const value = service.getCharacteristic(lookup)?.value
+  const value = service.getCharacteristic(characteristic)?.value
   return typeof value === 'number' ? value : undefined
 }

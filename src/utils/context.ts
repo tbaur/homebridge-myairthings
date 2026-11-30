@@ -11,21 +11,26 @@ import type { PlatformAccessory } from 'homebridge'
 
 import type { AccessoryContext, MonitorSnapshot } from '../types'
 
+/** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
 export function parseAccessoryContext(value: unknown): AccessoryContext | undefined {
-  if (typeof value !== 'object' || value === null) {
+  if (!isRecord(value)) {
     return undefined
   }
-  const record = value as Partial<AccessoryContext>
-  if (typeof record.serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(record.serialNumber)) {
+  const { serialNumber, deviceType, sensors, reportsBattery, recordedAt } = value
+  if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return undefined
   }
   return {
-    serialNumber: record.serialNumber,
-    deviceType: typeof record.deviceType === 'string' ? record.deviceType : '',
-    sensors: Array.isArray(record.sensors) ? record.sensors.filter((sensor) => typeof sensor === 'string') : [],
-    reportsBattery: record.reportsBattery === true,
-    recordedAt: typeof record.recordedAt === 'number' && Number.isFinite(record.recordedAt) ? record.recordedAt : undefined,
+    serialNumber,
+    deviceType: typeof deviceType === 'string' ? deviceType : '',
+    sensors: Array.isArray(sensors) ? sensors.filter((sensor): sensor is string => typeof sensor === 'string') : [],
+    reportsBattery: reportsBattery === true,
+    recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnapshot, reportsBattery: boolean): void {

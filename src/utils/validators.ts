@@ -27,7 +27,7 @@ const CONTROL = /[\u0000-\u001F\u007F]/
 const CONTROL_ALL = /[\u0000-\u001F\u007F]/g
 
 export function validateConfig(input: unknown): ConfigResult {
-  const config = isRecord(input) ? input as AirthingsPlatformConfig : {}
+  const config: AirthingsPlatformConfig = isRecord(input) ? input : {}
   const errors: string[] = []
   const warnings: string[] = []
   const notes: string[] = []
