@@ -7,7 +7,7 @@
  * One monitor, with real HAP services and no network.
  */
 
-import { Accessory, Characteristic, Service, uuid } from '@homebridge/hap-nodejs'
+import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs'
 import type { API, HAP, Logging, PlatformAccessory } from 'homebridge'
 
 import { MOLD, PM1, PRESSURE, RADON_LONG, RADON_SHORT, SOUND, VOC_PPB } from '../../../src/devices/eve'
@@ -65,6 +65,22 @@ function accessory(): PlatformAccessory {
 
 describe('MonitorAccessory', () => {
   const expired: string[] = []
+
+  it('answers every read with No Response while the plugin is disabled', async () => {
+    const hap = { Service, Characteristic, uuid, HapStatusError, HAPStatus } as unknown as HAP
+    const target = accessory()
+    target.addService(Service.AirQualitySensor)
+    new MonitorAccessory({
+      host: { ...host([]), hap, api: { hap } as unknown as API },
+      accessory: target,
+      displayName: 'Zone One',
+      model: 'View Plus',
+      serialNumber: SERIAL,
+      unavailable: true,
+    })
+    const quality = target.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality)
+    await expect(quality?.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+  })
 
   beforeEach(() => {
     expired.splice(0)

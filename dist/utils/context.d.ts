@@ -8,5 +8,6 @@
  */
 import type { PlatformAccessory } from 'homebridge';
 import type { AccessoryContext, MonitorSnapshot } from '../types';
+/** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
 export declare function parseAccessoryContext(value: unknown): AccessoryContext | undefined;
 export declare function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnapshot, reportsBattery: boolean): void;

@@ -15,11 +15,9 @@
  */
 
 import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
+import { LOW_BATTERY_PERCENT } from '../settings'
 import { forLog } from '../utils/redact'
 import { airQuality, qualityCause } from './quality'
-
-/** Battery level HomeKit reports as low. */
-export const LOW_BATTERY_PERCENT = 10
 
 /** A battery line is written each time the level falls this far below the last one logged. */
 const BATTERY_STEP_PERCENT = 5

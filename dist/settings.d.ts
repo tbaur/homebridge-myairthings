@@ -68,6 +68,8 @@ export declare const MAX_RESPONSE_BYTES = 262144;
 export declare const DEFAULT_CO2_DETECTED_PPM = 1000;
 export declare const MIN_CO2_DETECTED_PPM = 400;
 export declare const MAX_CO2_DETECTED_PPM = 5000;
+/** Battery level at or below which HomeKit shows the battery as low, and the log says so. */
+export declare const LOW_BATTERY_PERCENT = 10;
 /** Consecutive unreachable polls before a sensor stops claiming to be live. */
 export declare const FAILURES_BEFORE_STALE = 3;
 /** Wait after a rate-limit response when the headers do not say. */

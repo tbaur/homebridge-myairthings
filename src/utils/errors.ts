@@ -15,10 +15,10 @@ import { redactExternal } from './redact'
 const MAX_DESCRIPTION_LENGTH = 300
 
 export function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
     return undefined
   }
-  const code = (error as { code?: unknown }).code
+  const code = error.code
   return typeof code === 'string' && code.length > 0 ? code : undefined
 }
 
@@ -44,7 +44,7 @@ export function describeError(error: unknown): string {
     if (text.length > 0 && !parts.includes(text)) {
       parts.push(text)
     }
-    current = current instanceof Error ? (current as { cause?: unknown }).cause : undefined
+    current = current instanceof Error ? current.cause : undefined
   }
   const joined = parts.length > 0 ? parts.join(': ') : 'unknown error'
   const sanitized = redactExternal(joined).replace(/[\u0000-\u001F\u007F]/g, '\uFFFD')

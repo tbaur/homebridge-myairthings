@@ -96,6 +96,9 @@ export const MIN_CO2_DETECTED_PPM = 400
 
 export const MAX_CO2_DETECTED_PPM = 5_000
 
+/** Battery level at or below which HomeKit shows the battery as low, and the log says so. */
+export const LOW_BATTERY_PERCENT = 10
+
 /** Consecutive unreachable polls before a sensor stops claiming to be live. */
 export const FAILURES_BEFORE_STALE = 3
 
@@ -122,10 +125,9 @@ export function readPluginVersion(log?: PluginLogger): string {
     return cachedVersion
   }
   try {
-    const pkg = require('../package.json') as { version?: unknown }
-    cachedVersion = typeof pkg.version === 'string' && pkg.version.length > 0
-      ? pkg.version
-      : UNKNOWN_PLUGIN_VERSION
+    const pkg: unknown = require('../package.json')
+    const version = typeof pkg === 'object' && pkg !== null && 'version' in pkg ? pkg.version : undefined
+    cachedVersion = typeof version === 'string' && version.length > 0 ? version : UNKNOWN_PLUGIN_VERSION
   } catch (error) {
     log?.debug(`could not read plugin version: ${String(error)}`)
     cachedVersion = UNKNOWN_PLUGIN_VERSION

@@ -29,7 +29,12 @@ import {
   ensureCustom,
 } from './eve'
 
-type ServiceCtor = WithUUID<typeof Service>
+/**
+ * A HAP service class, such as `Service.AirQualitySensor`. HAP's lookup takes
+ * any subclass of Service; constructing one needs the subclass constructor,
+ * which takes only a name. Every concrete HAP service class is both.
+ */
+type ServiceClass = WithUUID<typeof Service> & (new (displayName?: string, subtype?: string) => Service)
 
 export interface ArrangedServices {
   air: Service
@@ -141,7 +146,7 @@ export function placePressure(hap: HAP, air: Service, host: Service, temperature
 
 function optional(
   accessory: PlatformAccessory,
-  type: ServiceCtor,
+  type: ServiceClass,
   name: string,
   wanted: boolean,
 ): Service | undefined {
@@ -151,13 +156,12 @@ function optional(
   return requireService(accessory, type, name)
 }
 
-function requireService(accessory: PlatformAccessory, type: ServiceCtor, name: string): Service {
+function requireService(accessory: PlatformAccessory, type: ServiceClass, name: string): Service {
   const existing = accessory.getService(type)
   if (existing !== undefined) {
     return existing
   }
-  const created = new (type as unknown as new (displayName?: string) => Service)(name)
-  return accessory.addService(created)
+  return accessory.addService(new type(name))
 }
 
 function forget(service: Service, characteristic: string): void {

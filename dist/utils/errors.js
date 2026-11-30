@@ -17,7 +17,7 @@ exports.describeError = describeError;
 const redact_1 = require("./redact");
 const MAX_DESCRIPTION_LENGTH = 300;
 function errorCode(error) {
-    if (typeof error !== 'object' || error === null) {
+    if (typeof error !== 'object' || error === null || !('code' in error)) {
         return undefined;
     }
     const code = error.code;

@@ -37,18 +37,16 @@ class BaseAccessory {
             unavailable: this.unavailable,
         });
     }
-    requireAvailable() {
-        if (this.unavailable) {
-            throw new this.host.api.hap.HapStatusError(this.host.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-        }
+    /** Answer a read with No Response. */
+    noResponse() {
+        throw new this.host.api.hap.HapStatusError(this.host.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     }
     publish(service, characteristic, value) {
-        const name = characteristic;
-        const current = service.getCharacteristic(name);
+        const current = service.getCharacteristic(characteristic);
         if (current === undefined || current.value === value) {
             return;
         }
-        service.updateCharacteristic(name, value);
+        service.updateCharacteristic(characteristic, value);
     }
     configureInformation(init) {
         const { Characteristic, Service: HapService } = this.host.hap;

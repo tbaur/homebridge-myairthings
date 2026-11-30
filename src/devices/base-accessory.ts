@@ -15,12 +15,13 @@ import type { Characteristic, CharacteristicValue, PlatformAccessory, Service, W
 import { MANUFACTURER } from '../settings'
 import type { AccessoryHost } from './host'
 
-export type ServiceConstructor = {
-  UUID: string
-  new (displayName?: string, subtype?: string): Service
-}
-
-type CharacteristicLike = string | WithUUID<typeof Characteristic>
+/**
+ * A HAP characteristic class, such as `Characteristic.AirQuality`, or a
+ * custom characteristic's display name. HAP types its lookups two ways: some
+ * take any subclass of Characteristic, others a class with a no-argument
+ * constructor. Every concrete HAP class is both.
+ */
+export type CharacteristicKey = string | (WithUUID<typeof Characteristic> & WithUUID<new () => Characteristic>)
 
 export interface MonitorInit {
   host: AccessoryHost
@@ -58,19 +59,17 @@ export abstract class BaseAccessory {
     })
   }
 
-  protected requireAvailable(): void {
-    if (this.unavailable) {
-      throw new this.host.api.hap.HapStatusError(this.host.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
-    }
+  /** Answer a read with No Response. */
+  protected noResponse(): never {
+    throw new this.host.api.hap.HapStatusError(this.host.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
   }
 
-  protected publish(service: Service, characteristic: CharacteristicLike, value: CharacteristicValue): void {
-    const name = characteristic as never
-    const current = service.getCharacteristic(name)
+  protected publish(service: Service, characteristic: CharacteristicKey, value: CharacteristicValue): void {
+    const current = service.getCharacteristic(characteristic)
     if (current === undefined || current.value === value) {
       return
     }
-    service.updateCharacteristic(name, value)
+    service.updateCharacteristic(characteristic, value)
   }
 
   private configureInformation(init: MonitorInit): void {

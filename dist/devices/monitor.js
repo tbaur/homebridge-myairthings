@@ -200,7 +200,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         const { Characteristic } = this.host.hap;
         const level = Math.round(clamp(this.reading.batteryPercent, 0, 100));
         this.publish(service, Characteristic.BatteryLevel, level);
-        this.publish(service, Characteristic.StatusLowBattery, level <= 10
+        this.publish(service, Characteristic.StatusLowBattery, level <= settings_1.LOW_BATTERY_PERCENT
             ? Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW
             : Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL);
         this.publish(service, Characteristic.ChargingState, Characteristic.ChargingState.NOT_CHARGING);
@@ -243,10 +243,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     failReads() {
         for (const service of this.accessory.services) {
             for (const characteristic of service.characteristics) {
-                characteristic.onGet(() => {
-                    this.requireAvailable();
-                    return characteristic.value;
-                });
+                characteristic.onGet(() => this.noResponse());
             }
         }
     }
@@ -281,10 +278,9 @@ function readingFromAccessory(accessory, hap) {
     };
 }
 function readNumber(service, characteristic) {
-    const lookup = characteristic;
-    if (service === undefined || !service.testCharacteristic(lookup)) {
+    if (service === undefined || !service.testCharacteristic(characteristic)) {
         return undefined;
     }
-    const value = service.getCharacteristic(lookup)?.value;
+    const value = service.getCharacteristic(characteristic)?.value;
     return typeof value === 'number' ? value : undefined;
 }

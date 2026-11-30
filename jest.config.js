@@ -50,9 +50,7 @@ module.exports = {
     'src/**/*.ts',
     '!src/**/*.d.ts',
     '!src/devices/host.ts',
-    '!src/devices/index.ts',
     '!src/types/index.ts',
-    '!src/utils/index.ts',
   ],
 
   testMatch: [

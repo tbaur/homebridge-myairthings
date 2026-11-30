@@ -11,7 +11,7 @@
  * policy for this plugin.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
 exports.readPluginVersion = readPluginVersion;
 /** npm package name. Must match `package.json` `name`. */
 exports.PLUGIN_NAME = 'homebridge-myairthings';
@@ -72,6 +72,8 @@ exports.MAX_RESPONSE_BYTES = 262_144;
 exports.DEFAULT_CO2_DETECTED_PPM = 1_000;
 exports.MIN_CO2_DETECTED_PPM = 400;
 exports.MAX_CO2_DETECTED_PPM = 5_000;
+/** Battery level at or below which HomeKit shows the battery as low, and the log says so. */
+exports.LOW_BATTERY_PERCENT = 10;
 /** Consecutive unreachable polls before a sensor stops claiming to be live. */
 exports.FAILURES_BEFORE_STALE = 3;
 /** Wait after a rate-limit response when the headers do not say. */
@@ -93,9 +95,8 @@ function readPluginVersion(log) {
     }
     try {
         const pkg = require('../package.json');
-        cachedVersion = typeof pkg.version === 'string' && pkg.version.length > 0
-            ? pkg.version
-            : exports.UNKNOWN_PLUGIN_VERSION;
+        const version = typeof pkg === 'object' && pkg !== null && 'version' in pkg ? pkg.version : undefined;
+        cachedVersion = typeof version === 'string' && version.length > 0 ? version : exports.UNKNOWN_PLUGIN_VERSION;
     }
     catch (error) {
         log?.debug(`could not read plugin version: ${String(error)}`);

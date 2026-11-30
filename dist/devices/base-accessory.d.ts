@@ -11,11 +11,13 @@
  */
 import type { Characteristic, CharacteristicValue, PlatformAccessory, Service, WithUUID } from 'homebridge';
 import type { AccessoryHost } from './host';
-export type ServiceConstructor = {
-    UUID: string;
-    new (displayName?: string, subtype?: string): Service;
-};
-type CharacteristicLike = string | WithUUID<typeof Characteristic>;
+/**
+ * A HAP characteristic class, such as `Characteristic.AirQuality`, or a
+ * custom characteristic's display name. HAP types its lookups two ways: some
+ * take any subclass of Characteristic, others a class with a no-argument
+ * constructor. Every concrete HAP class is both.
+ */
+export type CharacteristicKey = string | (WithUUID<typeof Characteristic> & WithUUID<new () => Characteristic>);
 export interface MonitorInit {
     host: AccessoryHost;
     accessory: PlatformAccessory;
@@ -36,8 +38,8 @@ export declare abstract class BaseAccessory {
         model: string;
         serialNumber: string;
     }): void;
-    protected requireAvailable(): void;
-    protected publish(service: Service, characteristic: CharacteristicLike, value: CharacteristicValue): void;
+    /** Answer a read with No Response. */
+    protected noResponse(): never;
+    protected publish(service: Service, characteristic: CharacteristicKey, value: CharacteristicValue): void;
     private configureInformation;
 }
-export {};
