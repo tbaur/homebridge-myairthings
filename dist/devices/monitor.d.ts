@@ -32,6 +32,8 @@ export declare class MonitorAccessory extends BaseAccessory {
     release(): void;
     /** Keep the last numbers and mark every service inactive. */
     markStale(reason?: string): void;
+    /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
+    heldReading(now: number): NormalizedReading;
     /** True when the latest sample is still inside the freshness window. */
     isLive(): boolean;
     private armStale;

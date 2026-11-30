@@ -61,8 +61,12 @@ export const DEFAULT_REFRESH_SEC = 300
 /** Floor. At 60 seconds a poll is about 80 of the 120 hourly requests once device lists are counted. */
 export const MIN_REFRESH_SEC = 60
 
-/** Ceiling, one day. Above this, Node's timer delay collapses. */
-export const MAX_REFRESH_SEC = 86_400
+/**
+ * Ceiling, one hour. A sample goes stale three hours after it was recorded,
+ * and it can already be an hour old when it arrives. A longer interval would
+ * let every monitor go inactive, and page, between polls.
+ */
+export const MAX_REFRESH_SEC = 3_600
 
 /** How many successful polls between device-list refreshes. */
 export const DEVICE_LIST_EVERY = 6

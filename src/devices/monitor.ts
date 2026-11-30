@@ -13,7 +13,7 @@
 import type { Characteristic, CharacteristicValue, HAP, PlatformAccessory, Service, WithUUID } from 'homebridge'
 
 import { airQuality } from '../readings/quality'
-import { inactiveReason } from '../readings/sample'
+import { inactiveReason, isFresh } from '../readings/sample'
 import { STALE_AFTER_MS } from '../settings'
 import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
 import { BaseAccessory, type MonitorInit } from './base-accessory'
@@ -79,6 +79,11 @@ export class MonitorAccessory extends BaseAccessory {
       this.publishAll()
     }
     this.noteInactive(reason)
+  }
+
+  /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
+  heldReading(now: number): NormalizedReading {
+    return { ...this.reading, active: isFresh(this.reading.recordedAt, now) }
   }
 
   /** True when the latest sample is still inside the freshness window. */

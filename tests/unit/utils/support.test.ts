@@ -78,6 +78,12 @@ describe('config', () => {
       .toContain('clientId is longer than 256 characters')
   })
 
+  it('caps the refresh interval at one hour, so a sample cannot go stale between polls', () => {
+    const slow = validateConfig({ name: 'MyAirthings', clientId: 'id', clientSecret: 'secret', refreshInterval: 7_200 })
+    expect(slow.config?.refreshIntervalSec).toBe(3_600)
+    expect(slow.warnings).toContain('refreshInterval 7200 is above 3600; using 3600')
+  })
+
   it('lets the environment override the config values', () => {
     process.env.AIRTHINGS_CLIENT_ID = 'from-env-id'
     process.env.AIRTHINGS_CLIENT_SECRET = 'from-env-secret'
