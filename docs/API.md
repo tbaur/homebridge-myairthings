@@ -19,10 +19,10 @@ An account id is placed in a URL only when it is 1 to 128 letters, digits, `_`, 
 
 ## Devices
 
-The plugin reads `serialNumber`, `name`, `type`, and `sensors` from each device.
+The plugin reads `serialNumber`, `name`, `type`, `productName`, and `sensors` from each device.
 
 - `serialNumber` is the accessory's identity. The HomeKit UUID is generated from `homebridge-myairthings:` plus the serial in lowercase. A serial must be 4 to 32 letters or digits, or the device is skipped and logged.
-- `type`, such as `VIEW_PLUS`, becomes the model label View Plus.
+- `productName`, such as Corentium Home 2, is the model. When it is missing, the model comes from `type`: `VIEW_PLUS` becomes View Plus. Some types are internal code names, such as `RAVEN_RADON` for the Corentium Home 2, so `productName` comes first.
 - `sensors` decides which services the accessory gets. An empty list means nothing to publish. When the field is missing, the previous list for that serial is kept. A device with no recognized sensor is not published.
 
 ## Samples

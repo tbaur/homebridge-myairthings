@@ -149,7 +149,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
         host: this,
         accessory,
         displayName: accessory.displayName,
-        model: modelLabel(context.deviceType),
+        model: modelLabel(context.deviceType, context.productName),
         serialNumber: context.serialNumber,
         unavailable: false,
       })
@@ -302,13 +302,13 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       host: this,
       accessory,
       displayName: accessory.displayName,
-      model: modelLabel(snapshot.type),
+      model: modelLabel(snapshot.type, snapshot.productName),
       serialNumber: snapshot.serialNumber,
       unavailable: false,
     })
     handler.updateIdentity({
       displayName: accessory.displayName,
-      model: modelLabel(snapshot.type),
+      model: modelLabel(snapshot.type, snapshot.productName),
       serialNumber: snapshot.serialNumber,
     })
     handler.sync({ sensors: snapshot.sensors, battery, reading })
@@ -406,7 +406,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
         host: this,
         accessory,
         displayName: accessory.displayName,
-        model: modelLabel(context?.deviceType ?? ''),
+        model: modelLabel(context?.deviceType ?? '', context?.productName),
         serialNumber: context?.serialNumber ?? accessory.UUID,
         unavailable: true,
       })

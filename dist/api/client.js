@@ -65,6 +65,7 @@ class AirthingsClient {
                     serialNumber: row.serialNumber,
                     name: row.name,
                     type: row.type,
+                    productName: row.productName,
                     sensors: row.sensors ?? [],
                     sensorsOmitted: row.sensors === undefined,
                 });

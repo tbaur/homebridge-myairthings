@@ -205,6 +205,27 @@ describe('AirthingsPlatform', () => {
     expect(lines).toContainEqual(expect.stringMatching(/^debug Poll ok: 2 monitor\(s\), 2 new sample\(s\), 0 unchanged, 0 without a sample; next in 300s/))
   })
 
+  it('shows Airthings product name as the model, and the type when there is none', async () => {
+    devices[1] = { ...devices[1] as Record<string, unknown>, type: 'RAVEN_RADON', productName: 'Corentium Home 2' }
+    const api = bridge()
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    const model = (name: string) => registered.find((accessory) => accessory.displayName === name)
+      ?.getService(Service.AccessoryInformation)?.getCharacteristic(Characteristic.Model).value
+    expect(model('Zone One')).toBe('View Plus')
+    expect(model('Zone Two')).toBe('Corentium Home 2')
+    expect(registered.find((accessory) => accessory.displayName === 'Zone Two')?.context.productName).toBe('Corentium Home 2')
+    expect(lines).toContainEqual(expect.stringContaining('Corentium Home 2'))
+    expect(lines.some((line) => line.includes('Raven Radon'))).toBe(false)
+  })
+
   it('keeps the poll line at debug when the debug setting is off', async () => {
     const api = bridge()
     const platform = new AirthingsPlatform(log(), {
@@ -413,6 +434,32 @@ describe('AirthingsPlatform', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('shows a restored monitor with its cached product name before Airthings answers', async () => {
+    transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+    const api = bridge()
+    const cached = new TestAccessory('Zone Two', uuid.generate('restored-product'))
+    cached.context = {
+      serialNumber: RADON,
+      deviceType: 'RAVEN_RADON',
+      productName: 'Corentium Home 2',
+      sensors: ['radonShortTermAvg'],
+      reportsBattery: false,
+      recordedAt: Date.now(),
+    }
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    platform.configureAccessory(cached as unknown as PlatformAccessory)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    expect(cached.getService(Service.AccessoryInformation)?.getCharacteristic(Characteristic.Model).value)
+      .toBe('Corentium Home 2')
   })
 
   it('does not remove a monitor whose sensor list becomes empty', async () => {

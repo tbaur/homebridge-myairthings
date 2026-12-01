@@ -65,6 +65,7 @@ function parseDevices(body) {
             serialNumber: serialNumber.toLowerCase(),
             name: text(entry, 'name') ?? '',
             type: text(entry, 'type') ?? '',
+            productName: text(entry, 'productName'),
             sensors,
         });
     }
