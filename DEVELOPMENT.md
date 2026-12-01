@@ -38,7 +38,10 @@ Airthings facts live in [docs/API.md](docs/API.md). User-facing behavior lives i
 - **`dist/` is committed** so a git install works. CI fails if it differs from a fresh build. Do not add a `prepare` script: it dirties the tree on every `npm install`.
 - **Readings are pure.** `src/readings/` does not import Homebridge, start a timer, or open a socket.
 - **The network is injectable.** Tests pass a stand-in for `requestJson`. Nothing in the suite calls Airthings, and `tests/setup.js` refuses to run if `AIRTHINGS_CLIENT_ID` or `AIRTHINGS_CLIENT_SECRET` is set.
-- **Overrides in `package.json`** keep transitive development packages off known advisories. `deepmerge` is pinned exactly, below the range that GHSA-gcqx-w48m-w2h4 affects. Raise it when a fixed release exists.
+- **Overrides in `package.json`** are for development packages only, and each one has a reason. Remove one when its reason is gone, and check with `osv-scanner scan source -r ./` and a clean `npm ci`.
+  - `glob` and `minimatch` keep jest and the eslint tooling off releases with open advisories.
+  - `babel-preset-current-node-syntax` resolves its `@babel/core` peer to this project's Babel 8. Jest 30's preset still depends on Babel 7 syntax plugins that have no Babel 8 release, and Babel 8 parses that syntax on its own. Without the override, `npm ci` prints an `ERESOLVE` warning for each plugin.
+- **`allowScripts` denies the install scripts** of `@parcel/watcher` and `unrs-resolver`, which jest pulls in. Both ship prebuilt binaries, and their scripts only build from source or check the binary. A new package with an install script makes `npm ci` list it: approve or deny it with `npm install-scripts`.
 
 ## Invariants
 
