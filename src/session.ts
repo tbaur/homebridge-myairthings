@@ -24,6 +24,7 @@ import {
   DEVICE_LIST_EVERY,
   FAILURES_BEFORE_STALE,
   THRESHOLDS_BUDGET_RESERVE,
+  THRESHOLDS_PASS_MS,
   THRESHOLDS_REFRESH_MS,
   THRESHOLDS_RETRY_MS,
 } from './settings'
@@ -168,12 +169,13 @@ export class CloudSession {
         this.thresholds.delete(serial)
       }
     }
+    const started = this.now()
     for (const device of devices) {
       const state = this.thresholds.get(device.serialNumber)
       if (!ratesTile(device) || (state !== undefined && state.nextAt > this.now())) {
         continue
       }
-      if (!this.budgetAllowsThresholds()) {
+      if (!this.budgetAllowsThresholds() || this.now() - started >= THRESHOLDS_PASS_MS) {
         return
       }
       try {
@@ -215,9 +217,12 @@ export class CloudSession {
   }
 
   private noteThresholdFailure(device: ListedDevice, error: unknown, state: ThresholdState | undefined): void {
-    const waitMs = error instanceof RateLimitedError ? error.retryAfterMs : THRESHOLDS_RETRY_MS
+    const waitMs = thresholdRetryMs(error)
     if (state?.failureLogged !== true) {
-      const line = `${forLog(deviceLabel(device))}: could not read the Airthings rating ranges: ${describeError(error)}`
+      // A 401 or 403 here is this monitor's ranges being refused. The samples
+      // were just read with the same token, so it is not the credentials.
+      const reason = error instanceof AuthError ? 'Airthings refused them for this monitor' : describeError(error)
+      const line = `${forLog(deviceLabel(device))}: could not read the Airthings rating ranges: ${reason}`
       // A rate-limit message already says when to retry.
       if (error instanceof RateLimitedError) {
         this.options.log.info(line)
@@ -420,6 +425,21 @@ function dedupe(devices: readonly ListedDevice[], log: PluginLogger): ListedDevi
     unique.push(device)
   }
   return unique
+}
+
+/**
+ * When to read a monitor's ranges again after a failure: the wait a 429
+ * names, soon after a failure that may pass, and at the normal refresh after
+ * a refusal or an answer that will not change on its own.
+ */
+function thresholdRetryMs(error: unknown): number {
+  if (error instanceof RateLimitedError) {
+    return error.retryAfterMs
+  }
+  const lasting = error instanceof AuthError
+    || error instanceof ProtocolError
+    || (error instanceof HttpStatusError && error.status < 500 && error.status !== 408)
+  return lasting ? THRESHOLDS_REFRESH_MS : THRESHOLDS_RETRY_MS
 }
 
 /** True when the device has a sensor that can set the tile, so its ranges are worth a request. */

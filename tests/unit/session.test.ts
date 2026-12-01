@@ -7,8 +7,8 @@
 
 import type { CloudClient } from '../../src/api/client'
 import { backoffMs, CloudSession } from '../../src/session'
-import { THRESHOLDS_BUDGET_RESERVE, THRESHOLDS_REFRESH_MS, THRESHOLDS_RETRY_MS } from '../../src/settings'
-import { AbortedError, AuthError, ConnectionError, NoAccountsError, RateLimitedError } from '../../src/utils/errors'
+import { THRESHOLDS_BUDGET_RESERVE, THRESHOLDS_PASS_MS, THRESHOLDS_REFRESH_MS, THRESHOLDS_RETRY_MS } from '../../src/settings'
+import { AbortedError, AuthError, ConnectionError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../../src/utils/errors'
 import type { ListedDevice, PluginLogger, SensorThresholds } from '../../src/types'
 
 const PLUS: ListedDevice = {
@@ -383,6 +383,46 @@ describe('CloudSession rating ranges', () => {
     const low = session(deferred, { budget: THRESHOLDS_BUDGET_RESERVE })
     await low.cloud.poll()
     expect(deferred).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a 404', new HttpStatusError(404, 'thresholds'), 'Airthings thresholds returned 404'],
+    ['an answer it cannot read', new ProtocolError('Airthings returned a threshold list this plugin could not use'), 'could not use'],
+    ['a refusal', new AuthError(), 'Airthings refused them for this monitor'],
+  ])('waits the full refresh after %s, and does not blame the credentials', async (_label, error, reason) => {
+    let now = 0
+    const listThresholds = jest.fn().mockRejectedValue(error)
+    const { cloud, log } = session(listThresholds, { now: () => now })
+
+    await cloud.poll()
+    now = THRESHOLDS_RETRY_MS
+    await cloud.poll()
+    now = THRESHOLDS_REFRESH_MS
+    await cloud.poll()
+
+    expect(listThresholds).toHaveBeenCalledTimes(2)
+    const warnings = log.lines.filter((line) => line.includes('rating ranges'))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain(reason)
+    expect(warnings[0]).toContain('Trying again in 6 h')
+    expect(warnings[0]).not.toContain('client credentials')
+  })
+
+  it('leaves the rest of the monitors for the next poll once the reads take too long', async () => {
+    let now = 0
+    const second = { ...PLUS, serialNumber: '2960000002', apiSerialNumber: '2960000002', name: 'Zone Two' }
+    const listThresholds = jest.fn().mockImplementation(async () => {
+      now += THRESHOLDS_PASS_MS
+      return RANGES
+    })
+    const { cloud } = session(listThresholds, { now: () => now, devices: [PLUS, second] })
+
+    const first = await cloud.poll()
+    const next = await cloud.poll()
+
+    expect(first.view?.monitors.map((monitor) => monitor.thresholds !== undefined)).toEqual([true, false])
+    expect(next.view?.monitors.map((monitor) => monitor.thresholds !== undefined)).toEqual([true, true])
+    expect(listThresholds.mock.calls.map(([, serial]) => serial)).toEqual(['2960000001', '2960000002'])
   })
 
   it('stops the poll when it is aborted during a read', async () => {

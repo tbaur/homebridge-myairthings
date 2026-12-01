@@ -123,6 +123,28 @@ describe('air quality with the Airthings app ranges', () => {
     expect(qualityCause(WAVE_PLAN, after, before)).toBe('CO2 1250 ppm')
   })
 
+  it('does not report a change of ranges in the app as a change in the air', () => {
+    const now = Date.parse('2026-01-01T00:00:00Z')
+    const reporter = new ReadingReporter()
+    const observe = (minutes: number, radonShortBq: number, thresholds?: DeviceThresholds) => reporter.observe({
+      serialNumber: '2960000001',
+      name: 'Zone One',
+      plan: RADON_PLAN,
+      reading: reading({ recordedAt: now + minutes * 60_000, radonShortBq }),
+      thresholds,
+      co2AlertPpm: 1000,
+      pollIntervalMs: 300_000,
+      now: now + minutes * 60_000,
+    }).lines
+
+    observe(0, 160)
+    const rerated = observe(60, 160, RELAXED)
+    const moved = observe(120, 210, RELAXED)
+
+    expect(rerated.some((line) => line.includes('Air '))).toBe(false)
+    expect(moved).toContain('Zone One: Air fair → poor (radon 210 Bq/m³)')
+  })
+
   it('writes the app rating in the reading line', () => {
     const now = Date.parse('2026-01-01T00:00:00Z')
     const lines = new ReadingReporter().observe({

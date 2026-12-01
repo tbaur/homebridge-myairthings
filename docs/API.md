@@ -54,8 +54,8 @@ The thresholds call returns the ranges that the Airthings app rates a monitor's 
 - The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, and `voc`, the sensors that can set the tile. A range's `from` is inclusive and its `to` exclusive. A `null` bound is no bound.
 - Bounds are converted with the same units as a sample. A sensor in a unit the plugin does not convert is left out, and so is a range with any other rating.
 - A monitor's ranges are read on the first poll, after the samples, and again every six hours. Only monitors with one of those four sensors are asked.
-- A failed read is logged once and tried again after 30 minutes, or after the wait a 429 names. It does not fail the poll. Until a read succeeds, the last ranges stay in use.
-- No ranges are read while 10 or fewer requests are left in the hour.
+- A failed read is logged once. A network failure, 408, or 5xx is tried again after 30 minutes, and a 429 after the wait it names. A 401, 403, other 4xx, or an answer the plugin cannot read is tried again after six hours. A failed read does not fail the poll. Until a read succeeds, the last ranges stay in use.
+- No ranges are read while 10 or fewer requests are left in the hour. A poll starts no new read after its ranges reads have taken 15 seconds, so new samples are not held back. The monitors left over are read on the next poll.
 
 How the ranges set the tile is in [README-DETAILED.md](README-DETAILED.md#air-quality-tile).
 

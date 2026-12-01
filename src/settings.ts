@@ -78,8 +78,19 @@ export const DEVICE_LIST_EVERY = 6
  */
 export const THRESHOLDS_REFRESH_MS = 6 * 60 * 60_000
 
-/** Wait after a failed read of a monitor's rating ranges before trying it again. */
+/**
+ * Wait after a failed read of a monitor's rating ranges that may pass, such
+ * as a network failure or a 5xx, before trying it again. A refusal or an
+ * answer this plugin cannot read waits THRESHOLDS_REFRESH_MS instead.
+ */
 export const THRESHOLDS_RETRY_MS = 30 * 60_000
+
+/**
+ * A poll starts no new read of rating ranges once its ranges reads have taken
+ * this long. The samples are already read, and they reach HomeKit only when
+ * the poll ends. The monitors left over are read on the next poll.
+ */
+export const THRESHOLDS_PASS_MS = 15_000
 
 /**
  * Requests left in the hour at or below which rating ranges wait for a later
