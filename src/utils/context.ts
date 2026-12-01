@@ -9,6 +9,7 @@
 
 import type { PlatformAccessory } from 'homebridge'
 
+import { parseStoredThresholds } from '../readings/thresholds'
 import type { AccessoryContext, MonitorSnapshot } from '../types'
 
 /** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
@@ -16,7 +17,7 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
   if (!isRecord(value)) {
     return undefined
   }
-  const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt } = value
+  const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, thresholds } = value
   if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return undefined
   }
@@ -27,6 +28,7 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
     sensors: Array.isArray(sensors) ? sensors.filter((sensor): sensor is string => typeof sensor === 'string') : [],
     reportsBattery: reportsBattery === true,
     recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
+    thresholds: parseStoredThresholds(thresholds),
   }
 }
 
@@ -42,6 +44,7 @@ export function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnap
     sensors: [...snapshot.sensors],
     reportsBattery,
     recordedAt: snapshot.reading.recordedAt,
+    thresholds: snapshot.thresholds,
   }
   accessory.context = context
 }

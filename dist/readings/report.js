@@ -47,7 +47,7 @@ const FIELDS = [
 class ReadingReporter {
     memory = new Map();
     observe(input) {
-        const { reading, now } = input;
+        const { reading } = input;
         const recordedAt = reading.recordedAt;
         const previous = this.memory.get(input.serialNumber);
         const name = (0, redact_1.forLog)(input.name);
@@ -68,15 +68,15 @@ class ReadingReporter {
         }
         let logged = previous?.logged;
         if (logged === undefined || resumed || valuesMoved(logged, reading)) {
-            lines.push(`${name}: ${summary(logged, reading, input.plan, now)}`);
+            lines.push(`${name}: ${summary(logged, input)}`);
             logged = nextLogged(logged, reading);
         }
         // A sample without the readings that set the tile does not count as a
         // level change; the last known level stays the one to compare against.
-        const measured = (0, quality_1.airQuality)(input.plan, reading);
+        const measured = (0, quality_1.airQuality)(input.plan, reading, input.thresholds);
         const quality = measured === 'unknown' ? previous?.quality ?? 'unknown' : measured;
         if (previous !== undefined && measured !== 'unknown' && measured !== previous.quality) {
-            const cause = (0, quality_1.qualityCause)(input.plan, reading, previous.reading);
+            const cause = (0, quality_1.qualityCause)(input.plan, reading, previous.reading, input.thresholds);
             lines.push(`${name}: Air ${previous.quality} → ${measured}${cause === undefined ? '' : ` (${cause})`}`);
         }
         let co2High = previous?.co2High ?? false;
@@ -168,7 +168,8 @@ function nextLogged(logged, reading) {
     }
     return next;
 }
-function summary(logged, reading, plan, now) {
+function summary(logged, input) {
+    const { reading, plan, now, thresholds } = input;
     const parts = [];
     for (const field of FIELDS) {
         const value = reading[field.key];
@@ -183,7 +184,7 @@ function summary(logged, reading, plan, now) {
             : `${text}${field.unit}`;
         parts.push(field.label === '' ? shown : `${field.label} ${shown}`);
     }
-    const quality = (0, quality_1.airQuality)(plan, reading);
+    const quality = (0, quality_1.airQuality)(plan, reading, thresholds);
     if (quality !== 'unknown') {
         parts.push(`Air ${quality}`);
     }

@@ -162,6 +162,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
           recordedAt,
           ...readingFromAccessory(accessory, this.hap),
         },
+        thresholds: context.thresholds,
       })
       this.handlers.set(accessory.UUID, handler)
     }
@@ -252,7 +253,8 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   }
 
   private applyView(view: CloudView): void {
-    const wanted = new Map(view.monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]))
+    const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor))
+    const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]))
     const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)))
     const removed = view.deviceListFresh ? this.removeMissing(listed) : 0
     const created: PlatformAccessory[] = []
@@ -267,8 +269,20 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     if (created.length > 0) {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, created)
     }
-    this.report(view.monitors, created.length, removed)
-    this.logReadings(view.monitors)
+    this.report(monitors, created.length, removed)
+    this.logReadings(monitors)
+  }
+
+  /**
+   * Until this run has read a monitor's ranges, the ones cached on its
+   * accessory rate the tile, so a restart or a failed read does not flip it.
+   */
+  private withCachedThresholds(monitor: MonitorSnapshot): MonitorSnapshot {
+    if (monitor.thresholds !== undefined) {
+      return monitor
+    }
+    const cached = parseAccessoryContext(this.restored.get(this.uuid(monitor.serialNumber))?.context)?.thresholds
+    return cached === undefined ? monitor : { ...monitor, thresholds: cached }
   }
 
   private uuidDisplayName(serialNumber: string, fallback: string): string {
@@ -311,7 +325,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       model: modelLabel(snapshot.type, snapshot.productName),
       serialNumber: snapshot.serialNumber,
     })
-    handler.sync({ sensors: snapshot.sensors, battery, reading })
+    handler.sync({ sensors: snapshot.sensors, battery, reading, thresholds: snapshot.thresholds })
     this.handlers.set(accessory.UUID, handler)
   }
 
@@ -371,6 +385,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
         name: this.uuidDisplayName(monitor.serialNumber, monitor.name),
         plan: planFor(monitor.sensors),
         reading: monitor.reading,
+        thresholds: monitor.thresholds,
         co2AlertPpm: this.co2DetectedPpm,
         pollIntervalMs: (this.config?.refreshIntervalSec ?? 0) * 1000,
         now,

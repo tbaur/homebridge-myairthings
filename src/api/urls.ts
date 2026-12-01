@@ -4,8 +4,8 @@
  * Licensed under the Apache License, Version 2.0
  * See LICENSE file for full license text
  *
- * @fileoverview Paths on the consumer API. Account ids are checked before
- * they are placed in a URL.
+ * @fileoverview Paths on the consumer API. Account ids and serial numbers
+ * are checked before they are placed in a URL.
  */
 
 import { API_ORIGIN } from '../settings'
@@ -17,6 +17,9 @@ import { ProtocolError } from '../utils/errors'
  * anything that could change the path: `/`, `.`, `%`, `?`, or `#`.
  */
 const ACCOUNT_ID = /^[0-9A-Za-z_-]{1,128}$/
+
+/** The serial shape the device list accepts. */
+const SERIAL_NUMBER = /^[0-9A-Za-z]{4,32}$/
 
 export function accountsUrl(): string {
   return `${API_ORIGIN}/v1/accounts`
@@ -32,6 +35,14 @@ export function sensorsUrl(accountId: string, page: number): string {
     pageNumber: String(page),
   })
   return `${API_ORIGIN}/v1/accounts/${requireAccountId(accountId)}/sensors?${params.toString()}`
+}
+
+export function thresholdsUrl(accountId: string, serialNumber: string): string {
+  if (!SERIAL_NUMBER.test(serialNumber)) {
+    throw new ProtocolError('Airthings returned a serial number this plugin will not put in a URL')
+  }
+  const params = new URLSearchParams({ unit: 'metric' })
+  return `${API_ORIGIN}/v1/accounts/${requireAccountId(accountId)}/devices/${serialNumber}/thresholds?${params.toString()}`
 }
 
 function requireAccountId(accountId: string): string {

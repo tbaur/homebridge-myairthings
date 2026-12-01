@@ -11,6 +11,10 @@
  * rejected or the hourly budget was spent. A rejected client is retried
  * quickly at first, then at the interval, but never more often than every
  * five minutes.
+ *
+ * After the samples, a poll reads the rating ranges of each monitor that
+ * is due. A failed read there is logged and tried again later. It does not
+ * fail the poll, because the samples are already read.
  */
 import type { CloudClient } from './api/client';
 import type { PluginLogger, PollOutcome } from './types';
@@ -41,10 +45,16 @@ export declare class CloudSession {
     private failedPolls;
     private failingSince?;
     private readonly announcedUnknown;
+    private readonly thresholds;
     constructor(options: SessionOptions);
     abort(): void;
     poll(): Promise<PollOutcome>;
     private load;
+    /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
+    private refreshThresholds;
+    private budgetAllowsThresholds;
+    private noteThresholds;
+    private noteThresholdFailure;
     private fail;
     private logAuth;
     private logOutage;

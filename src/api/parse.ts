@@ -10,7 +10,7 @@
  * token, and the message would end up in a log.
  */
 
-import type { SensorRecord, SensorValue } from '../types'
+import type { RawRatingRange, SensorRecord, SensorThresholds, SensorValue } from '../types'
 import { ProtocolError } from '../utils/errors'
 
 export interface AccessToken {
@@ -25,6 +25,8 @@ export interface AccountRow {
 
 export interface DeviceRow {
   serialNumber: string
+  /** The serial as sent, for a URL. `serialNumber` is lowercase. */
+  apiSerialNumber: string
   name: string
   type: string
   /** Airthings' name for the model, such as `Corentium Home 2`. Undefined when not sent. */
@@ -93,6 +95,7 @@ export function parseDevices(body: string): ParsedDeviceList {
       : undefined
     parsed.push({
       serialNumber: serialNumber.toLowerCase(),
+      apiSerialNumber: serialNumber,
       name: text(entry, 'name') ?? '',
       type: text(entry, 'type') ?? '',
       productName: text(entry, 'productName'),
@@ -112,6 +115,57 @@ export function parseSensors(body: string, recordedAt: (value: string) => number
     hasNext: record.hasNext === true,
     results: results.flatMap((entry) => parseOneSample(entry, recordedAt)),
   }
+}
+
+/**
+ * The ranges of each sensor. An entry or a range that is not the documented
+ * shape is skipped, so the rest still rate the tile.
+ */
+export function parseThresholds(body: string): SensorThresholds[] {
+  const record = object(body, 'threshold list')
+  const entries = record.sensorThresholds
+  if (!Array.isArray(entries)) {
+    throw new ProtocolError('Airthings returned a threshold list this plugin could not use')
+  }
+  return entries.flatMap((entry): SensorThresholds[] => {
+    if (!isRecord(entry) || !Array.isArray(entry.ranges)) {
+      return []
+    }
+    const sensorType = text(entry, 'sensorType')
+    if (sensorType === undefined) {
+      return []
+    }
+    return [{ sensorType, unit: text(entry, 'unit') ?? '', ranges: entry.ranges.flatMap(parseRange) }]
+  })
+}
+
+function parseRange(entry: unknown): RawRatingRange[] {
+  if (!isRecord(entry)) {
+    return []
+  }
+  const rating = text(entry, 'rating')
+  const from = bound(entry, 'from')
+  const to = bound(entry, 'to')
+  if (rating === undefined || from === null || to === null) {
+    return []
+  }
+  const range: RawRatingRange = { rating }
+  if (from !== undefined) {
+    range.from = from
+  }
+  if (to !== undefined) {
+    range.to = to
+  }
+  return [range]
+}
+
+/** A range bound: a number, undefined for none (`null` or absent), or null when it is not a number. */
+function bound(record: Record<string, unknown>, key: string): number | undefined | null {
+  const value = record[key]
+  if (value === null || value === undefined) {
+    return undefined
+  }
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function parseOneSample(

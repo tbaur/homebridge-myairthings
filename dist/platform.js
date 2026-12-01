@@ -152,6 +152,7 @@ class AirthingsPlatform {
                     recordedAt,
                     ...(0, monitor_1.readingFromAccessory)(accessory, this.hap),
                 },
+                thresholds: context.thresholds,
             });
             this.handlers.set(accessory.UUID, handler);
         }
@@ -237,7 +238,8 @@ class AirthingsPlatform {
         this.log.info(airthings_signals_1.PAGERDUTY_STARTUP_LOG);
     }
     applyView(view) {
-        const wanted = new Map(view.monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]));
+        const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor));
+        const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]));
         const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)));
         const removed = view.deviceListFresh ? this.removeMissing(listed) : 0;
         const created = [];
@@ -252,8 +254,19 @@ class AirthingsPlatform {
         if (created.length > 0) {
             this.api.registerPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, created);
         }
-        this.report(view.monitors, created.length, removed);
-        this.logReadings(view.monitors);
+        this.report(monitors, created.length, removed);
+        this.logReadings(monitors);
+    }
+    /**
+     * Until this run has read a monitor's ranges, the ones cached on its
+     * accessory rate the tile, so a restart or a failed read does not flip it.
+     */
+    withCachedThresholds(monitor) {
+        if (monitor.thresholds !== undefined) {
+            return monitor;
+        }
+        const cached = (0, context_1.parseAccessoryContext)(this.restored.get(this.uuid(monitor.serialNumber))?.context)?.thresholds;
+        return cached === undefined ? monitor : { ...monitor, thresholds: cached };
     }
     uuidDisplayName(serialNumber, fallback) {
         return this.restored.get(this.uuid(serialNumber))?.displayName ?? fallback;
@@ -293,7 +306,7 @@ class AirthingsPlatform {
             model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
         });
-        handler.sync({ sensors: snapshot.sensors, battery, reading });
+        handler.sync({ sensors: snapshot.sensors, battery, reading, thresholds: snapshot.thresholds });
         this.handlers.set(accessory.UUID, handler);
     }
     removeMissing(keep) {
@@ -350,6 +363,7 @@ class AirthingsPlatform {
                 name: this.uuidDisplayName(monitor.serialNumber, monitor.name),
                 plan: (0, plan_1.planFor)(monitor.sensors),
                 reading: monitor.reading,
+                thresholds: monitor.thresholds,
                 co2AlertPpm: this.co2DetectedPpm,
                 pollIntervalMs: (this.config?.refreshIntervalSec ?? 0) * 1000,
                 now,

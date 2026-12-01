@@ -71,6 +71,22 @@ export const MAX_REFRESH_SEC = 3_600
 /** How many successful polls between device-list refreshes. */
 export const DEVICE_LIST_EVERY = 6
 
+/**
+ * How often a monitor's rating ranges are read again. They change only when
+ * someone edits the thresholds in the Airthings app, and a restart reads them
+ * at once. Five monitors cost five requests every six hours.
+ */
+export const THRESHOLDS_REFRESH_MS = 6 * 60 * 60_000
+
+/** Wait after a failed read of a monitor's rating ranges before trying it again. */
+export const THRESHOLDS_RETRY_MS = 30 * 60_000
+
+/**
+ * Requests left in the hour at or below which rating ranges wait for a later
+ * poll, so samples keep their share of the budget.
+ */
+export const THRESHOLDS_BUDGET_RESERVE = 10
+
 /** Sensor pages of 50. A home does not have 250 monitors; more is a loop. */
 export const MAX_SENSOR_PAGES = 5
 

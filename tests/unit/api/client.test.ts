@@ -8,8 +8,8 @@
 import type { HttpResponse, JsonRequest } from '../../../src/api/http'
 import { AirthingsClient } from '../../../src/api/client'
 import { rateLimitWaitMs } from '../../../src/api/rate-limit'
-import { parseAccounts, parseDevices, parseSensors, parseToken } from '../../../src/api/parse'
-import { accountsUrl, devicesUrl, sensorsUrl } from '../../../src/api/urls'
+import { parseAccounts, parseDevices, parseSensors, parseThresholds, parseToken } from '../../../src/api/parse'
+import { accountsUrl, devicesUrl, sensorsUrl, thresholdsUrl } from '../../../src/api/urls'
 import { parseRecordedAt } from '../../../src/readings/sample'
 import { AuthError, ConnectionError, describeError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../../../src/utils/errors'
 import { fakeClientId, fakeClientSecret } from '../../helpers/secrets'
@@ -30,6 +30,15 @@ describe('urls', () => {
     for (const unsafe of ['', '../etc', 'a/b', 'a%2Fb', 'a?b', 'a#b', 'a.b', 'x'.repeat(129)]) {
       expect(() => devicesUrl(unsafe)).toThrow(ProtocolError)
     }
+  })
+
+  it('builds the thresholds path and refuses a serial that could change the path', () => {
+    expect(thresholdsUrl(ACCOUNT, '2960ABCD01'))
+      .toBe(`https://consumer-api.airthings.com/v1/accounts/${ACCOUNT}/devices/2960ABCD01/thresholds?unit=metric`)
+    for (const unsafe of ['', '296', '../1234', '2960/0001', '2960%2F01', '2960?a=1', '2960.0001', 'x'.repeat(33)]) {
+      expect(() => thresholdsUrl(ACCOUNT, unsafe)).toThrow(ProtocolError)
+    }
+    expect(() => thresholdsUrl('a/b', '2960000001')).toThrow(ProtocolError)
   })
 })
 
@@ -65,7 +74,7 @@ describe('parse', () => {
     }))).toEqual({
       received: 2,
       rejected: ['no'],
-      devices: [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }],
+      devices: [{ serialNumber: '2960000001', apiSerialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }],
     })
     expect(parseDevices(JSON.stringify({
       devices: [
@@ -104,6 +113,38 @@ describe('parse', () => {
     expect(() => parseAccounts('{}')).toThrow(ProtocolError)
     expect(() => parseDevices('[]')).toThrow(ProtocolError)
     expect(() => parseSensors('{"results":1}', parseRecordedAt)).toThrow(ProtocolError)
+  })
+
+  it('reads threshold ranges and skips entries that are not the documented shape', () => {
+    expect(parseThresholds(JSON.stringify({
+      sensorThresholds: [
+        {
+          sensorType: 'radonShortTermAvg',
+          unit: 'bq',
+          ranges: [
+            { from: null, to: 100, rating: 'GOOD' },
+            { from: 100, to: 150, rating: 'FAIR' },
+            { from: 150, to: null, rating: 'POOR' },
+            { from: 'x', to: 1, rating: 'GOOD' },
+            { from: 1, to: 2 },
+            7,
+          ],
+        },
+        { sensorType: 'co2', ranges: [{ to: 800, rating: 'GOOD' }] },
+        { sensorType: 'humidity', unit: 'pct' },
+        { unit: 'ppm', ranges: [] },
+        'x',
+      ],
+    }))).toEqual([
+      {
+        sensorType: 'radonShortTermAvg',
+        unit: 'bq',
+        ranges: [{ to: 100, rating: 'GOOD' }, { from: 100, to: 150, rating: 'FAIR' }, { from: 150, rating: 'POOR' }],
+      },
+      { sensorType: 'co2', unit: '', ranges: [{ to: 800, rating: 'GOOD' }] },
+    ])
+    expect(() => parseThresholds('{}')).toThrow(ProtocolError)
+    expect(() => parseThresholds('[]')).toThrow(ProtocolError)
   })
 })
 
@@ -196,6 +237,26 @@ describe('AirthingsClient', () => {
     const batch = await api.listSamples([ACCOUNT, ACCOUNT])
     expect(batch.readings.get('2960000001')?.radonShortBq).toBe(37)
     expect(calls.filter((call) => call.url.includes('/sensors'))).toHaveLength(2)
+  })
+
+  it('reads thresholds for the serial as Airthings sent it, with the bearer and the budget', async () => {
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      return json(200, {
+        sensorThresholds: [{ sensorType: 'co2', unit: 'ppm', ranges: [{ from: 1000, to: null, rating: 'POOR' }] }],
+      }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1767225660' })
+    })
+
+    await expect(api.listThresholds(ACCOUNT, '2960ABCD01')).resolves.toEqual([
+      { sensorType: 'co2', unit: 'ppm', ranges: [{ from: 1000, rating: 'POOR' }] },
+    ])
+    expect(calls[1]?.method).toBe('GET')
+    expect(calls[1]?.url).toBe(thresholdsUrl(ACCOUNT, '2960ABCD01'))
+    expect(calls[1]?.headers?.authorization).toBe('Bearer test-token')
+    await expect(api.listThresholds(ACCOUNT, '2960ABCD01')).rejects.toBeInstanceOf(RateLimitedError)
+    expect(calls).toHaveLength(2)
   })
 
   it('stops when the hourly budget is spent', async () => {

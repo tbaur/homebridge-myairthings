@@ -12,10 +12,13 @@
  * A monitor with no radon uses the worst of CO₂, PM2.5, and VOC.
  * Humidity stays on the humidity service.
  *
- * Bands are Airthings' published thresholds.
+ * Each value is rated with the monitor's ranges from the Airthings app when
+ * they rate it, and otherwise with the built-in bands, which are Airthings'
+ * published defaults.
  */
 
-import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, RatedSensor, SensorPlan } from '../types'
+import { rateWith } from './thresholds'
 
 const RADON_FAIR_BQ = 100
 const RADON_POOR_BQ = 150
@@ -33,16 +36,38 @@ const RANK: Record<AirQualityWord, number> = {
   poor: 3,
 }
 
-export function airQuality(plan: SensorPlan, reading: NormalizedReading): AirQualityWord {
+interface Pollutant {
+  sensor: RatedSensor
+  value: (reading: NormalizedReading) => number | undefined
+  fair: number
+  poor: number
+  text: (value: number) => string
+}
+
+/** The radon value the tile uses: short term, or long term when the sample has no short-term value. */
+const RADON: Pollutant = {
+  sensor: 'radon',
+  value: (reading) => reading.radonShortBq ?? reading.radonLongBq,
+  fair: RADON_FAIR_BQ,
+  poor: RADON_POOR_BQ,
+  text: (value) => `radon ${Math.round(value)} Bq/m³`,
+}
+
+const POLLUTANTS: readonly Pollutant[] = [
+  { sensor: 'co2', value: (reading) => reading.co2Ppm, fair: CO2_FAIR_PPM, poor: CO2_POOR_PPM, text: (value) => `CO2 ${Math.round(value)} ppm` },
+  { sensor: 'pm25', value: (reading) => reading.pm25Micrograms, fair: PM_FAIR, poor: PM_POOR, text: (value) => `PM2.5 ${Math.round(value)} µg/m³` },
+  { sensor: 'voc', value: (reading) => reading.vocPpb, fair: VOC_FAIR_PPB, poor: VOC_POOR_PPB, text: (value) => `VOC ${Math.round(value)} ppb` },
+]
+
+export function airQuality(plan: SensorPlan, reading: NormalizedReading, thresholds?: DeviceThresholds): AirQualityWord {
   if (plan.radonShort || plan.radonLong) {
-    const becquerels = reading.radonShortBq ?? reading.radonLongBq
-    return becquerels === undefined ? 'unknown' : band(becquerels, RADON_FAIR_BQ, RADON_POOR_BQ)
+    const becquerels = RADON.value(reading)
+    return becquerels === undefined ? 'unknown' : rate(RADON, becquerels, thresholds)
   }
-  return worse([
-    reading.co2Ppm === undefined ? undefined : band(reading.co2Ppm, CO2_FAIR_PPM, CO2_POOR_PPM),
-    reading.pm25Micrograms === undefined ? undefined : band(reading.pm25Micrograms, PM_FAIR, PM_POOR),
-    reading.vocPpb === undefined ? undefined : band(reading.vocPpb, VOC_FAIR_PPB, VOC_POOR_PPB),
-  ])
+  return worse(POLLUTANTS.map((pollutant) => {
+    const value = pollutant.value(reading)
+    return value === undefined ? undefined : rate(pollutant, value, thresholds)
+  }))
 }
 
 /**
@@ -56,26 +81,22 @@ export function qualityCause(
   plan: SensorPlan,
   reading: NormalizedReading,
   previous?: NormalizedReading,
+  thresholds?: DeviceThresholds,
 ): string | undefined {
   if (plan.radonShort || plan.radonLong) {
-    const becquerels = reading.radonShortBq ?? reading.radonLongBq
-    return becquerels === undefined ? undefined : `radon ${Math.round(becquerels)} Bq/m³`
+    const becquerels = RADON.value(reading)
+    return becquerels === undefined ? undefined : RADON.text(becquerels)
   }
-  const sensors = [
-    { value: (r: NormalizedReading) => r.co2Ppm, fair: CO2_FAIR_PPM, poor: CO2_POOR_PPM, text: (v: number) => `CO2 ${Math.round(v)} ppm` },
-    { value: (r: NormalizedReading) => r.pm25Micrograms, fair: PM_FAIR, poor: PM_POOR, text: (v: number) => `PM2.5 ${Math.round(v)} µg/m³` },
-    { value: (r: NormalizedReading) => r.vocPpb, fair: VOC_FAIR_PPB, poor: VOC_POOR_PPB, text: (v: number) => `VOC ${Math.round(v)} ppb` },
-  ]
   const candidates: { level: AirQualityWord, changed: boolean, text: string }[] = []
-  for (const sensor of sensors) {
-    const value = sensor.value(reading)
+  for (const pollutant of POLLUTANTS) {
+    const value = pollutant.value(reading)
     if (value === undefined) {
       continue
     }
-    const level = band(value, sensor.fair, sensor.poor)
-    const before = previous === undefined ? undefined : sensor.value(previous)
-    const changed = before === undefined || band(before, sensor.fair, sensor.poor) !== level
-    candidates.push({ level, changed, text: sensor.text(value) })
+    const level = rate(pollutant, value, thresholds)
+    const before = previous === undefined ? undefined : pollutant.value(previous)
+    const changed = before === undefined || rate(pollutant, before, thresholds) !== level
+    candidates.push({ level, changed, text: pollutant.text(value) })
   }
   let worst: AirQualityWord = 'unknown'
   for (const candidate of candidates) {
@@ -90,6 +111,11 @@ export function qualityCause(
   }
   // Every sensor at the worst level held still, so the tile improved: name the one that dropped.
   return (candidates.find((candidate) => candidate.changed) ?? atWorst[0])?.text
+}
+
+/** The Airthings app's rating for the value when its ranges hold it, and the built-in band otherwise. */
+function rate(pollutant: Pollutant, value: number, thresholds: DeviceThresholds | undefined): AirQualityWord {
+  return rateWith(thresholds?.[pollutant.sensor], value) ?? band(value, pollutant.fair, pollutant.poor)
 }
 
 function band(value: number, fairAt: number, poorAt: number): AirQualityWord {

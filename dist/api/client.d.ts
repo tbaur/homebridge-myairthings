@@ -10,7 +10,7 @@
  * this class, decides whether an error is an outage.
  */
 import type { HttpResponse, JsonRequest } from './http';
-import type { ListedDevice, NormalizedReading, PluginLogger } from '../types';
+import type { ListedDevice, NormalizedReading, PluginLogger, SensorThresholds } from '../types';
 export interface SampleBatch {
     readings: ReadonlyMap<string, NormalizedReading>;
     ignored: readonly string[];
@@ -26,6 +26,8 @@ export interface CloudClient {
     rateBudget?(): RateBudget | undefined;
     listDevices(): Promise<ListedDevice[]>;
     listSamples(accountIds: readonly string[]): Promise<SampleBatch>;
+    /** One monitor's rating ranges. `serialNumber` is the serial as Airthings sent it. */
+    listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>;
     abort(): void;
 }
 interface ClientOptions {
@@ -50,6 +52,7 @@ export declare class AirthingsClient implements CloudClient {
     abort(): void;
     listDevices(): Promise<ListedDevice[]>;
     listSamples(accountIds: readonly string[]): Promise<SampleBatch>;
+    listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>;
     private sensorPages;
     private assertBudget;
     /** A GET with the access token. `operation` names the call in an error, never the URL. */

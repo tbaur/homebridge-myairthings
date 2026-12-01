@@ -10,17 +10,20 @@
  * waits on the network.
  */
 import type { HAP, PlatformAccessory } from 'homebridge';
-import type { NormalizedReading } from '../types';
+import type { DeviceThresholds, NormalizedReading } from '../types';
 import { BaseAccessory, type MonitorInit } from './base-accessory';
 export interface MonitorUpdate {
     sensors: readonly string[];
     battery: boolean;
     reading: NormalizedReading;
+    /** The Airthings app's ranges. Without them the tile uses the built-in bands. */
+    thresholds?: DeviceThresholds;
 }
 /** HomeKit accessory for a single monitor. */
 export declare class MonitorAccessory extends BaseAccessory {
     private plan;
     private reading;
+    private thresholds?;
     private services?;
     private readonly serialNumber;
     private staleTimer?;

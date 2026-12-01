@@ -12,10 +12,12 @@
  * A monitor with no radon uses the worst of CO₂, PM2.5, and VOC.
  * Humidity stays on the humidity service.
  *
- * Bands are Airthings' published thresholds.
+ * Each value is rated with the monitor's ranges from the Airthings app when
+ * they rate it, and otherwise with the built-in bands, which are Airthings'
+ * published defaults.
  */
-import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types';
-export declare function airQuality(plan: SensorPlan, reading: NormalizedReading): AirQualityWord;
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types';
+export declare function airQuality(plan: SensorPlan, reading: NormalizedReading, thresholds?: DeviceThresholds): AirQualityWord;
 /**
  * The reading that set the tile's level, for a log line: `radon 160 Bq/m³`.
  *
@@ -23,4 +25,4 @@ export declare function airQuality(plan: SensorPlan, reading: NormalizedReading)
  * reading, the one whose own band changed is named, since that is the one
  * that moved the tile.
  */
-export declare function qualityCause(plan: SensorPlan, reading: NormalizedReading, previous?: NormalizedReading): string | undefined;
+export declare function qualityCause(plan: SensorPlan, reading: NormalizedReading, previous?: NormalizedReading, thresholds?: DeviceThresholds): string | undefined;

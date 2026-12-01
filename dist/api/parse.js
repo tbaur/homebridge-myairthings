@@ -15,6 +15,7 @@ exports.parseToken = parseToken;
 exports.parseAccounts = parseAccounts;
 exports.parseDevices = parseDevices;
 exports.parseSensors = parseSensors;
+exports.parseThresholds = parseThresholds;
 const errors_1 = require("../utils/errors");
 function parseToken(body) {
     const record = object(body, 'token response');
@@ -63,6 +64,7 @@ function parseDevices(body) {
             : undefined;
         parsed.push({
             serialNumber: serialNumber.toLowerCase(),
+            apiSerialNumber: serialNumber,
             name: text(entry, 'name') ?? '',
             type: text(entry, 'type') ?? '',
             productName: text(entry, 'productName'),
@@ -81,6 +83,54 @@ function parseSensors(body, recordedAt) {
         hasNext: record.hasNext === true,
         results: results.flatMap((entry) => parseOneSample(entry, recordedAt)),
     };
+}
+/**
+ * The ranges of each sensor. An entry or a range that is not the documented
+ * shape is skipped, so the rest still rate the tile.
+ */
+function parseThresholds(body) {
+    const record = object(body, 'threshold list');
+    const entries = record.sensorThresholds;
+    if (!Array.isArray(entries)) {
+        throw new errors_1.ProtocolError('Airthings returned a threshold list this plugin could not use');
+    }
+    return entries.flatMap((entry) => {
+        if (!isRecord(entry) || !Array.isArray(entry.ranges)) {
+            return [];
+        }
+        const sensorType = text(entry, 'sensorType');
+        if (sensorType === undefined) {
+            return [];
+        }
+        return [{ sensorType, unit: text(entry, 'unit') ?? '', ranges: entry.ranges.flatMap(parseRange) }];
+    });
+}
+function parseRange(entry) {
+    if (!isRecord(entry)) {
+        return [];
+    }
+    const rating = text(entry, 'rating');
+    const from = bound(entry, 'from');
+    const to = bound(entry, 'to');
+    if (rating === undefined || from === null || to === null) {
+        return [];
+    }
+    const range = { rating };
+    if (from !== undefined) {
+        range.from = from;
+    }
+    if (to !== undefined) {
+        range.to = to;
+    }
+    return [range];
+}
+/** A range bound: a number, undefined for none (`null` or absent), or null when it is not a number. */
+function bound(record, key) {
+    const value = record[key];
+    if (value === null || value === undefined) {
+        return undefined;
+    }
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 function parseOneSample(entry, recordedAt) {
     if (!isRecord(entry)) {

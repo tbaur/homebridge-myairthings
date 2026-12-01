@@ -9,7 +9,7 @@
  * A bad payload throws. It does not throw the payload: the body can echo a
  * token, and the message would end up in a log.
  */
-import type { SensorRecord } from '../types';
+import type { SensorRecord, SensorThresholds } from '../types';
 export interface AccessToken {
     token: string;
     type: string;
@@ -20,6 +20,8 @@ export interface AccountRow {
 }
 export interface DeviceRow {
     serialNumber: string;
+    /** The serial as sent, for a URL. `serialNumber` is lowercase. */
+    apiSerialNumber: string;
     name: string;
     type: string;
     /** Airthings' name for the model, such as `Corentium Home 2`. Undefined when not sent. */
@@ -40,3 +42,8 @@ export declare function parseToken(body: string): AccessToken;
 export declare function parseAccounts(body: string): AccountRow[];
 export declare function parseDevices(body: string): ParsedDeviceList;
 export declare function parseSensors(body: string, recordedAt: (value: string) => number | undefined): SensorPage;
+/**
+ * The ranges of each sensor. An entry or a range that is not the documented
+ * shape is skipped, so the rest still rate the tile.
+ */
+export declare function parseThresholds(body: string): SensorThresholds[];

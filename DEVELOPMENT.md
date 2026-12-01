@@ -21,7 +21,7 @@ flowchart LR
 | `src/platform.ts` | Accessory lifecycle, discovery, removal, and the poll loop |
 | `src/session.ts` | One poll: device list, samples, and the wait until the next one |
 | `src/api/` | HTTPS, the token, the API calls, payload parsing, and rate-limit headers |
-| `src/readings/` | Unit conversion, freshness, the tile word, and the per-monitor log lines |
+| `src/readings/` | Unit conversion, freshness, the rating ranges, the tile word, and the per-monitor log lines |
 | `src/devices/` | HomeKit services and characteristics for one monitor |
 | `src/diagnostics/` | The optional health line |
 | `src/utils/` | Config validation, names, redaction, errors, and what is cached on an accessory |

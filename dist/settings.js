@@ -11,7 +11,7 @@
  * policy for this plugin.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.THRESHOLDS_BUDGET_RESERVE = exports.THRESHOLDS_RETRY_MS = exports.THRESHOLDS_REFRESH_MS = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
 exports.readPluginVersion = readPluginVersion;
 /** npm package name. Must match `package.json` `name`. */
 exports.PLUGIN_NAME = 'homebridge-myairthings';
@@ -56,6 +56,19 @@ exports.MIN_REFRESH_SEC = 60;
 exports.MAX_REFRESH_SEC = 3_600;
 /** How many successful polls between device-list refreshes. */
 exports.DEVICE_LIST_EVERY = 6;
+/**
+ * How often a monitor's rating ranges are read again. They change only when
+ * someone edits the thresholds in the Airthings app, and a restart reads them
+ * at once. Five monitors cost five requests every six hours.
+ */
+exports.THRESHOLDS_REFRESH_MS = 6 * 60 * 60_000;
+/** Wait after a failed read of a monitor's rating ranges before trying it again. */
+exports.THRESHOLDS_RETRY_MS = 30 * 60_000;
+/**
+ * Requests left in the hour at or below which rating ranges wait for a later
+ * poll, so samples keep their share of the budget.
+ */
+exports.THRESHOLDS_BUDGET_RESERVE = 10;
 /** Sensor pages of 50. A home does not have 250 monitors; more is a loop. */
 exports.MAX_SENSOR_PAGES = 5;
 /** A reading older than this is inactive. Radon itself updates about hourly. */

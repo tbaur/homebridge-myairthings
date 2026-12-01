@@ -14,7 +14,7 @@
  * returns the same sample again, writes nothing.
  */
 
-import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types'
 import { LOW_BATTERY_PERCENT } from '../settings'
 import { forLog } from '../utils/redact'
 import { airQuality, qualityCause } from './quality'
@@ -65,6 +65,8 @@ export interface ReportInput {
   name: string
   plan: SensorPlan
   reading: NormalizedReading
+  /** The Airthings app's ranges, when they have been read. */
+  thresholds?: DeviceThresholds
   co2AlertPpm: number
   pollIntervalMs: number
   now: number
@@ -96,7 +98,7 @@ export class ReadingReporter {
   private readonly memory = new Map<string, MonitorMemory>()
 
   observe(input: ReportInput): ReportResult {
-    const { reading, now } = input
+    const { reading } = input
     const recordedAt = reading.recordedAt
     const previous = this.memory.get(input.serialNumber)
     const name = forLog(input.name)
@@ -119,16 +121,16 @@ export class ReadingReporter {
     }
     let logged = previous?.logged
     if (logged === undefined || resumed || valuesMoved(logged, reading)) {
-      lines.push(`${name}: ${summary(logged, reading, input.plan, now)}`)
+      lines.push(`${name}: ${summary(logged, input)}`)
       logged = nextLogged(logged, reading)
     }
 
     // A sample without the readings that set the tile does not count as a
     // level change; the last known level stays the one to compare against.
-    const measured = airQuality(input.plan, reading)
+    const measured = airQuality(input.plan, reading, input.thresholds)
     const quality = measured === 'unknown' ? previous?.quality ?? 'unknown' : measured
     if (previous !== undefined && measured !== 'unknown' && measured !== previous.quality) {
-      const cause = qualityCause(input.plan, reading, previous.reading)
+      const cause = qualityCause(input.plan, reading, previous.reading, input.thresholds)
       lines.push(`${name}: Air ${previous.quality} → ${measured}${cause === undefined ? '' : ` (${cause})`}`)
     }
 
@@ -227,12 +229,8 @@ function nextLogged(logged: NormalizedReading | undefined, reading: NormalizedRe
   return next
 }
 
-function summary(
-  logged: NormalizedReading | undefined,
-  reading: NormalizedReading,
-  plan: SensorPlan,
-  now: number,
-): string {
+function summary(logged: NormalizedReading | undefined, input: ReportInput): string {
+  const { reading, plan, now, thresholds } = input
   const parts: string[] = []
   for (const field of FIELDS) {
     const value = reading[field.key]
@@ -247,7 +245,7 @@ function summary(
       : `${text}${field.unit}`
     parts.push(field.label === '' ? shown : `${field.label} ${shown}`)
   }
-  const quality = airQuality(plan, reading)
+  const quality = airQuality(plan, reading, thresholds)
   if (quality !== 'unknown') {
     parts.push(`Air ${quality}`)
   }

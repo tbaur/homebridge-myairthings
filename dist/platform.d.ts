@@ -53,6 +53,11 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
     private noteSignals;
     private logPagerDuty;
     private applyView;
+    /**
+     * Until this run has read a monitor's ranges, the ones cached on its
+     * accessory rate the tile, so a restart or a failed read does not flip it.
+     */
+    private withCachedThresholds;
     private uuidDisplayName;
     private createAccessory;
     private adopt;

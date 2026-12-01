@@ -10,12 +10,13 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.parseAccessoryContext = parseAccessoryContext;
 exports.writeContext = writeContext;
+const thresholds_1 = require("../readings/thresholds");
 /** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
 function parseAccessoryContext(value) {
     if (!isRecord(value)) {
         return undefined;
     }
-    const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt } = value;
+    const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, thresholds } = value;
     if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
         return undefined;
     }
@@ -26,6 +27,7 @@ function parseAccessoryContext(value) {
         sensors: Array.isArray(sensors) ? sensors.filter((sensor) => typeof sensor === 'string') : [],
         reportsBattery: reportsBattery === true,
         recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
+        thresholds: (0, thresholds_1.parseStoredThresholds)(thresholds),
     };
 }
 function isRecord(value) {
@@ -39,6 +41,7 @@ function writeContext(accessory, snapshot, reportsBattery) {
         sensors: [...snapshot.sensors],
         reportsBattery,
         recordedAt: snapshot.reading.recordedAt,
+        thresholds: snapshot.thresholds,
     };
     accessory.context = context;
 }

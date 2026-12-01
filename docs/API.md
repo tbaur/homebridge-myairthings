@@ -12,10 +12,11 @@ The plugin uses the consumer API only. It never writes to Airthings.
 | Accounts | `GET https://consumer-api.airthings.com/v1/accounts` |
 | Devices | `GET https://consumer-api.airthings.com/v1/accounts/{accountId}/devices` |
 | Sensors | `GET https://consumer-api.airthings.com/v1/accounts/{accountId}/sensors?unit=metric&pageNumber={n}` |
+| Thresholds | `GET https://consumer-api.airthings.com/v1/accounts/{accountId}/devices/{serialNumber}/thresholds?unit=metric` |
 
 The token request is the client-credentials body from the [Airthings authorization guide](https://consumer-api-doc.airthings.com/docs/api/authorization), sent as JSON with the scope `read:device:current_values`. The client id and secret never go in a URL. The access token is reused until a minute before it expires, and sent as `Authorization: Bearer` on the other calls.
 
-An account id is placed in a URL only when it is 1 to 128 letters, digits, `_`, or `-`, so it cannot change the path.
+An account id is placed in a URL only when it is 1 to 128 letters, digits, `_`, or `-`, so it cannot change the path. A serial number is placed in a URL only when it is 4 to 32 letters or digits, as the device list sent it.
 
 ## Devices
 
@@ -46,9 +47,21 @@ A value in an unknown unit is skipped and logged once. Any other sensor name is 
 
 HomeKit wants VOC as a mass. Airthings reports ppb and does not publish a molar mass, so the plugin converts with isobutylene at 25 °C, the usual reference gas for VOC sensors. Eve gets the ppb value unchanged.
 
+## Thresholds
+
+The thresholds call returns the ranges that the Airthings app rates a monitor's readings with, as `GOOD`, `FAIR`, or `POOR`. They are the ranges set for that monitor in the app or, where none are set, Airthings' defaults. For models whose thresholds can be changed in the app, the defaults depend on the account's country.
+
+- The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, and `voc`, the sensors that can set the tile. A range's `from` is inclusive and its `to` exclusive. A `null` bound is no bound.
+- Bounds are converted with the same units as a sample. A sensor in a unit the plugin does not convert is left out, and so is a range with any other rating.
+- A monitor's ranges are read on the first poll, after the samples, and again every six hours. Only monitors with one of those four sensors are asked.
+- A failed read is logged once and tried again after 30 minutes, or after the wait a 429 names. It does not fail the poll. Until a read succeeds, the last ranges stay in use.
+- No ranges are read while 10 or fewer requests are left in the hour.
+
+How the ranges set the tile is in [README-DETAILED.md](README-DETAILED.md#air-quality-tile).
+
 ## Rate limit and paging
 
-Airthings allows 120 requests an hour per account, shared by the account, device, and sensor calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll and then every sixth poll. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80.
+Airthings allows 120 requests an hour per account, shared by the account, device, sensor, and thresholds calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll and then every sixth poll. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80. Thresholds add one request per monitor every six hours.
 
 `X-RateLimit-Remaining` and `X-RateLimit-Reset` are honored. After a 429, the plugin waits for `Retry-After` or `X-RateLimit-Retry-After`, or 60 seconds when neither is sent. A wait is capped at 15 minutes.
 

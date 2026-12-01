@@ -7,12 +7,14 @@
 
 import type { CloudClient } from '../../src/api/client'
 import { backoffMs, CloudSession } from '../../src/session'
-import { AuthError, ConnectionError, NoAccountsError, RateLimitedError } from '../../src/utils/errors'
-import type { ListedDevice, PluginLogger } from '../../src/types'
+import { THRESHOLDS_BUDGET_RESERVE, THRESHOLDS_REFRESH_MS, THRESHOLDS_RETRY_MS } from '../../src/settings'
+import { AbortedError, AuthError, ConnectionError, NoAccountsError, RateLimitedError } from '../../src/utils/errors'
+import type { ListedDevice, PluginLogger, SensorThresholds } from '../../src/types'
 
 const PLUS: ListedDevice = {
   accountId: '00000000-0000-0000-0000-000000000001',
   serialNumber: '2960000001',
+  apiSerialNumber: '2960000001',
   name: 'Zone One',
   type: 'VIEW_PLUS',
   sensors: ['radonShortTermAvg', 'co2', 'virusRisk'],
@@ -31,6 +33,7 @@ function client(overrides: Partial<CloudClient> = {}): CloudClient & { devices: 
     blockedForMs: () => 0,
     listDevices: jest.fn().mockResolvedValue([PLUS]),
     listSamples: jest.fn().mockResolvedValue({ readings: new Map(), ignored: ['2960000001\ttemp\tk'] }),
+    listThresholds: jest.fn().mockResolvedValue([]),
     abort: () => undefined,
     ...overrides,
     devices: undefined as never,
@@ -275,5 +278,119 @@ describe('CloudSession', () => {
     await session.poll()
 
     expect(log.lines).toContain('info Airthings is reachable again after 1 failed poll (5 min)')
+  })
+})
+
+describe('CloudSession rating ranges', () => {
+  const RANGES: SensorThresholds[] = [
+    { sensorType: 'radonShortTermAvg', unit: 'bq', ranges: [{ to: 150, rating: 'GOOD' }, { from: 150, rating: 'POOR' }] },
+  ]
+  const WARMER: SensorThresholds[] = [
+    { sensorType: 'radonShortTermAvg', unit: 'bq', ranges: [{ to: 200, rating: 'GOOD' }, { from: 200, rating: 'POOR' }] },
+  ]
+  const CLIMATE: ListedDevice = {
+    ...PLUS,
+    serialNumber: '2930000001',
+    apiSerialNumber: '2930000001',
+    name: 'Zone Two',
+    sensors: ['temp', 'humidity'],
+  }
+
+  function session(listThresholds: jest.Mock, options: { now?: () => number, devices?: ListedDevice[], budget?: number } = {}) {
+    const log = logger()
+    const api = client({
+      listDevices: jest.fn().mockResolvedValue(options.devices ?? [{ ...PLUS, apiSerialNumber: '2960ABCD01' }]),
+      listSamples: jest.fn().mockResolvedValue({ readings: new Map(), ignored: [] }),
+      listThresholds,
+      rateBudget: () => options.budget === undefined ? undefined : { remaining: options.budget },
+    })
+    return { log, cloud: new CloudSession({ client: api, log, intervalMs: 300_000, now: options.now ?? (() => 0) }) }
+  }
+
+  it('reads the ranges after the samples, with the serial as Airthings sent it, and attaches them', async () => {
+    const listThresholds = jest.fn().mockResolvedValue(RANGES)
+    const { cloud } = session(listThresholds)
+
+    const outcome = await cloud.poll()
+
+    expect(listThresholds).toHaveBeenCalledWith(PLUS.accountId, '2960ABCD01')
+    expect(outcome.view?.monitors[0]?.thresholds).toEqual({
+      radon: [{ to: 150, rating: 'good' }, { from: 150, rating: 'poor' }],
+    })
+  })
+
+  it('reads them again only after six hours, and skips a monitor no range can rate', async () => {
+    let now = 0
+    const listThresholds = jest.fn().mockResolvedValue(RANGES)
+    const { cloud } = session(listThresholds, { now: () => now, devices: [PLUS, CLIMATE] })
+
+    await cloud.poll()
+    now = THRESHOLDS_REFRESH_MS - 1
+    const held = await cloud.poll()
+    now = THRESHOLDS_REFRESH_MS
+    await cloud.poll()
+
+    expect(held.view?.monitors.find((monitor) => monitor.serialNumber === PLUS.serialNumber)?.thresholds).toBeDefined()
+    expect(listThresholds).toHaveBeenCalledTimes(2)
+    expect(listThresholds.mock.calls.every(([, serial]) => serial === PLUS.apiSerialNumber)).toBe(true)
+  })
+
+  it('keeps the poll and the last ranges when a read fails, warns once, and tries again later', async () => {
+    let now = 0
+    const listThresholds = jest.fn()
+      .mockResolvedValueOnce(RANGES)
+      .mockRejectedValueOnce(new ConnectionError('down'))
+      .mockRejectedValueOnce(new ConnectionError('down'))
+      .mockResolvedValueOnce(WARMER)
+    const { cloud, log } = session(listThresholds, { now: () => now })
+
+    await cloud.poll()
+    now = THRESHOLDS_REFRESH_MS
+    const failed = await cloud.poll()
+    now += THRESHOLDS_RETRY_MS - 1
+    await cloud.poll()
+    now += 1
+    await cloud.poll()
+    now += THRESHOLDS_RETRY_MS
+    const recovered = await cloud.poll()
+
+    expect(failed.countAs).toBe('ok')
+    expect(failed.view?.monitors[0]?.thresholds?.radon?.[0]).toEqual({ to: 150, rating: 'good' })
+    expect(listThresholds).toHaveBeenCalledTimes(4)
+    expect(log.lines.filter((line) => line.includes('could not read the Airthings rating ranges'))).toEqual([
+      'warn Zone One: could not read the Airthings rating ranges: down. Trying again in 30 min',
+    ])
+    expect(log.lines).toContain('info Zone One: Airthings rating ranges read again')
+    expect(log.lines).toContain('info Zone One: Airthings rating ranges changed')
+    expect(recovered.view?.monitors[0]?.thresholds?.radon?.[0]).toEqual({ to: 200, rating: 'good' })
+  })
+
+  it('waits out a rate limit and leaves ranges for later when the budget is low', async () => {
+    let now = 0
+    const limited = jest.fn().mockRejectedValue(new RateLimitedError(120_000))
+    const first = session(limited, { now: () => now })
+
+    const outcome = await first.cloud.poll()
+    now = 119_999
+    await first.cloud.poll()
+
+    expect(outcome.countAs).toBe('ok')
+    expect(outcome.view?.monitors[0]?.thresholds).toBeUndefined()
+    expect(limited).toHaveBeenCalledTimes(1)
+    expect(first.log.lines).toContain('info Zone One: could not read the Airthings rating ranges: Airthings rate limit reached. Retry in 120s')
+
+    const deferred = jest.fn().mockResolvedValue(RANGES)
+    const low = session(deferred, { budget: THRESHOLDS_BUDGET_RESERVE })
+    await low.cloud.poll()
+    expect(deferred).not.toHaveBeenCalled()
+  })
+
+  it('stops the poll when it is aborted during a read', async () => {
+    const { cloud } = session(jest.fn().mockRejectedValue(new AbortedError()))
+
+    const outcome = await cloud.poll()
+
+    expect(outcome.view).toBeUndefined()
+    expect(outcome.countAs).toBe('wait')
   })
 })

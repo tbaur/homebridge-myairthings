@@ -60,15 +60,22 @@ Readings that HomeKit does not define are custom characteristics:
 
 ## Air quality tile
 
-On a monitor that measures radon, the tile uses Airthings' radon bands, from the short-term average, or the long-term average when the sample has no short-term value:
+On a monitor that measures radon, the tile rates radon: the short-term average, or the long-term average when the sample has no short-term value. A monitor with no radon sensor uses the worst rating of CO₂, PM2.5, and VOC. Humidity does not change the tile. When the sample has none of these readings, the tile is Unknown.
 
-| Radon | Tile |
-| --- | --- |
-| under 100 Bq/m³ | Good |
-| 100 up to 150 | Fair |
-| 150 and above | Poor |
+Each reading is rated with the ranges the Airthings app uses for that monitor, so the tile agrees with the app. Those are the thresholds you set for the monitor in the app or, where you set none, Airthings' defaults, which can depend on your country. A change in the app reaches the tile within six hours, or at the next restart.
 
-A monitor with no radon sensor uses the worst of CO₂ (fair from 800 ppm, poor from 1000), PM2.5 (fair from 10 µg/m³, poor from 25), and VOC (fair from 250 ppb, poor from 2000). Humidity does not change the tile. When the sample has none of these readings, the tile is Unknown.
+Until the plugin has read a monitor's ranges, and for a value that no range covers, the tile uses these built-in bands:
+
+| Reading | Good | Fair | Poor |
+| --- | --- | --- | --- |
+| Radon | under 100 Bq/m³ | 100 up to 150 | 150 and above |
+| CO₂ | under 800 ppm | 800 up to 1000 | 1000 and above |
+| PM2.5 | under 10 µg/m³ | 10 up to 25 | 25 and above |
+| VOC | under 250 ppb | 250 up to 2000 | 2000 and above |
+
+The ranges are kept with the accessory, so a restart, or a failed read of the ranges, does not change the tile.
+
+`co2DetectedThreshold` sets the carbon dioxide sensor's detected state. It does not use the app's ranges.
 
 ## Stale readings
 
@@ -92,6 +99,8 @@ An accessory is removed only when a device list request succeeds and the monitor
 | `<name>: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago` | The first sample after startup, then each time a reading moves more than a small step since the last line. A reading that moved shows both values, as in `CO2 612 → 845 ppm`. |
 | `<name>: Air good → poor (radon 160 Bq/m³)` | The tile changed. The reading in brackets caused it. |
 | `<name>: CO2 at or above 1000 ppm (1040)` | CO₂ crossed `co2DetectedThreshold`, in either direction. |
+| `<name>: could not read the Airthings rating ranges: …` | The first failed read of a monitor's ranges. The tile keeps the last ranges, or the built-in bands. `… read again` follows when a read succeeds. |
+| `<name>: Airthings rating ranges changed` | The ranges for a monitor changed in the Airthings app. |
 | `<name>: battery low (9%)` | The battery crossed the low level, recovered, or fell another step. |
 | `<name>: sample is 47 min old` | Samples stopped arriving at the monitor's usual rate. `new sample after …` follows when they resume. |
 | `poll failed: …` | A fault inside the plugin. The sensors go inactive until the next good poll. |

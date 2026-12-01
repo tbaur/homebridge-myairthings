@@ -1,0 +1,164 @@
+/**
+ * Copyright (c) 2026 tbaur
+ *
+ * Licensed under the Apache License, Version 2.0
+ * See LICENSE file for full license text
+ *
+ * @fileoverview The ranges the Airthings app rates a monitor's readings with.
+ *
+ * The thresholds endpoint sends each sensor's ranges in the units the sensor
+ * endpoint uses. They are converted once, with the same code as a sample, so
+ * a range and a reading are always compared in the same unit.
+ */
+
+import type {
+  DeviceThresholds,
+  NormalizedReading,
+  RatedSensor,
+  Rating,
+  RatingRange,
+  SensorThresholds,
+} from '../types'
+import { convertSensor } from './units'
+
+/** The sensor types that can set the tile, and the reading each one converts to. */
+const RATED: Readonly<Record<string, { sensor: RatedSensor, field: keyof NormalizedReading }>> = {
+  radonShortTermAvg: { sensor: 'radon', field: 'radonShortBq' },
+  co2: { sensor: 'co2', field: 'co2Ppm' },
+  pm25: { sensor: 'pm25', field: 'pm25Micrograms' },
+  voc: { sensor: 'voc', field: 'vocPpb' },
+}
+
+const RATINGS: Readonly<Record<string, Rating>> = {
+  GOOD: 'good',
+  FAIR: 'fair',
+  POOR: 'poor',
+}
+
+const SENSORS: readonly RatedSensor[] = ['radon', 'co2', 'pm25', 'voc']
+
+/**
+ * The ranges for the sensors that can set the tile, in this plugin's units.
+ *
+ * A sensor in a unit that is not converted is left out, and so is a range
+ * with a rating other than good, fair, or poor. A value they would have
+ * rated uses the built-in bands.
+ */
+export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThresholds {
+  const result: DeviceThresholds = {}
+  for (const row of rows) {
+    const rated = RATED[row.sensorType]
+    if (rated === undefined) {
+      continue
+    }
+    const ranges: RatingRange[] = []
+    let convertible = true
+    for (const range of row.ranges) {
+      const rating = RATINGS[range.rating.toUpperCase()]
+      const from = bound(row, range.from, rated.field)
+      const to = bound(row, range.to, rated.field)
+      if (from === null || to === null) {
+        convertible = false
+        break
+      }
+      if (rating !== undefined) {
+        ranges.push(withBounds(rating, from, to))
+      }
+    }
+    if (convertible && ranges.length > 0) {
+      result[rated.sensor] = ranges
+    }
+  }
+  return result
+}
+
+/** The rating of a value, or undefined when no range holds it. */
+export function rateWith(ranges: readonly RatingRange[] | undefined, value: number): Rating | undefined {
+  return ranges?.find((range) => (range.from === undefined || value >= range.from)
+    && (range.to === undefined || value < range.to))?.rating
+}
+
+/** The sensors these ranges cover, for a log line. */
+export function ratedSensors(thresholds: DeviceThresholds | undefined): RatedSensor[] {
+  return SENSORS.filter((sensor) => (thresholds?.[sensor]?.length ?? 0) > 0)
+}
+
+/** True when two sets of ranges are the same, range for range. */
+export function sameThresholds(a: DeviceThresholds | undefined, b: DeviceThresholds | undefined): boolean {
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
+}
+
+/** Ranges stored on a cached accessory. The cache is data from disk, so every field is checked. */
+export function parseStoredThresholds(value: unknown): DeviceThresholds | undefined {
+  if (!isRecord(value)) {
+    return undefined
+  }
+  const result: DeviceThresholds = {}
+  for (const sensor of SENSORS) {
+    const stored = value[sensor]
+    if (!Array.isArray(stored)) {
+      continue
+    }
+    const ranges = stored.flatMap(storedRange)
+    if (ranges.length > 0) {
+      result[sensor] = ranges
+    }
+  }
+  return ratedSensors(result).length > 0 ? result : undefined
+}
+
+/**
+ * One bound in this plugin's unit. Undefined is no bound. Null means the
+ * unit is not converted, so the whole sensor is left out.
+ */
+function bound(row: SensorThresholds, value: number | undefined, field: keyof NormalizedReading): number | undefined | null {
+  if (value === undefined) {
+    return undefined
+  }
+  const converted = convertSensor({ sensorType: row.sensorType, value, unit: row.unit })?.[field]
+  return typeof converted === 'number' ? converted : null
+}
+
+function storedRange(value: unknown): RatingRange[] {
+  if (!isRecord(value)) {
+    return []
+  }
+  const rating = typeof value.rating === 'string' ? RATINGS[value.rating.toUpperCase()] : undefined
+  const from = finite(value.from)
+  const to = finite(value.to)
+  if (rating === undefined || from === null || to === null) {
+    return []
+  }
+  return [withBounds(rating, from, to)]
+}
+
+/** Undefined when absent, null when present but not a finite number. */
+function finite(value: unknown): number | undefined | null {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function withBounds(rating: Rating, from: number | undefined, to: number | undefined): RatingRange {
+  const range: RatingRange = { rating }
+  if (from !== undefined) {
+    range.from = from
+  }
+  if (to !== undefined) {
+    range.to = to
+  }
+  return range
+}
+
+/** The ranges as plain tuples in sensor order, so key order cannot make two equal sets differ. */
+function canonical(thresholds: DeviceThresholds | undefined): unknown[] {
+  return ratedSensors(thresholds).map((sensor) => [
+    sensor,
+    (thresholds?.[sensor] ?? []).map((range) => [range.from ?? null, range.to ?? null, range.rating]),
+  ])
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}

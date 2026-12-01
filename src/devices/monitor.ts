@@ -15,7 +15,7 @@ import type { CharacteristicValue, HAP, PlatformAccessory, Service } from 'homeb
 import { airQuality } from '../readings/quality'
 import { inactiveReason, isFresh } from '../readings/sample'
 import { LOW_BATTERY_PERCENT, STALE_AFTER_MS } from '../settings'
-import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types'
 import { BaseAccessory, type CharacteristicKey, type MonitorInit } from './base-accessory'
 import { ensureCustom, MOLD, PM1, PRESSURE, PRESSURE_SPEC, RADON_LONG, RADON_LONG_SPEC, RADON_SHORT, RADON_SHORT_SPEC, SOUND, VOC_PPB } from './eve'
 import { arrangeServices, placePressure, type ArrangedServices } from './layout'
@@ -26,12 +26,15 @@ export interface MonitorUpdate {
   sensors: readonly string[]
   battery: boolean
   reading: NormalizedReading
+  /** The Airthings app's ranges. Without them the tile uses the built-in bands. */
+  thresholds?: DeviceThresholds
 }
 
 /** HomeKit accessory for a single monitor. */
 export class MonitorAccessory extends BaseAccessory {
   private plan: SensorPlan = planFor([])
   private reading: NormalizedReading = { active: false }
+  private thresholds?: DeviceThresholds
   private services?: ArrangedServices
   private readonly serialNumber: string
   private staleTimer?: ReturnType<typeof setTimeout>
@@ -49,6 +52,7 @@ export class MonitorAccessory extends BaseAccessory {
   sync(update: MonitorUpdate): void {
     this.plan = planFor(update.sensors)
     this.reading = update.reading
+    this.thresholds = update.thresholds
     this.services = arrangeServices({
       hap: this.host.hap,
       accessory: this.accessory,
@@ -145,7 +149,7 @@ export class MonitorAccessory extends BaseAccessory {
 
   private publishAir(service: Service): void {
     const { Characteristic } = this.host.hap
-    this.publish(service, Characteristic.AirQuality, this.qualityValue(airQuality(this.plan, this.reading)))
+    this.publish(service, Characteristic.AirQuality, this.qualityValue(airQuality(this.plan, this.reading, this.thresholds)))
     this.publish(service, Characteristic.StatusActive, this.reading.active)
     this.publishOptional({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 })
     this.publishOptional({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 })

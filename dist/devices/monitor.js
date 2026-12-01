@@ -25,6 +25,7 @@ const plan_1 = require("../readings/plan");
 class MonitorAccessory extends base_accessory_1.BaseAccessory {
     plan = (0, plan_1.planFor)([]);
     reading = { active: false };
+    thresholds;
     services;
     serialNumber;
     staleTimer;
@@ -40,6 +41,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     sync(update) {
         this.plan = (0, plan_1.planFor)(update.sensors);
         this.reading = update.reading;
+        this.thresholds = update.thresholds;
         this.services = (0, layout_1.arrangeServices)({
             hap: this.host.hap,
             accessory: this.accessory,
@@ -128,7 +130,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     }
     publishAir(service) {
         const { Characteristic } = this.host.hap;
-        this.publish(service, Characteristic.AirQuality, this.qualityValue((0, quality_1.airQuality)(this.plan, this.reading)));
+        this.publish(service, Characteristic.AirQuality, this.qualityValue((0, quality_1.airQuality)(this.plan, this.reading, this.thresholds)));
         this.publish(service, Characteristic.StatusActive, this.reading.active);
         this.publishOptional({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 });
         this.publishOptional({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 });
