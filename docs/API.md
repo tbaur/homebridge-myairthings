@@ -27,7 +27,7 @@ The plugin reads `serialNumber`, `name`, `type`, and `sensors` from each device.
 
 ## Samples
 
-Each record has `serialNumber`, `recorded`, `batteryPercentage`, and a list of `sensorType`, `value`, and `unit`. A `recorded` time with no time zone is read as UTC.
+Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of `sensorType`, `value`, and `unit`. When `recordedAt` is missing or cannot be read, the plugin reads the deprecated `recorded` field instead, as UTC, since it has no time zone.
 
 | `sensorType` | Unit read |
 | --- | --- |

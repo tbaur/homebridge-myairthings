@@ -78,6 +78,21 @@ describe('parse', () => {
     }), parseRecordedAt).results[0]?.serialNumber).toBe('2960abcd01')
   })
 
+  it('reads the sample time from recordedAt, and from the deprecated recorded only when recordedAt is unusable', () => {
+    const recordedAtOf = (record: Record<string, unknown>) => parseSensors(JSON.stringify({
+      results: [{ serialNumber: '2960000001', sensors: [], ...record }],
+    }), parseRecordedAt).results[0]?.recordedAt
+    const zoned = Date.parse('2026-01-01T00:05:00Z')
+    const legacy = Date.parse('2026-01-01T00:00:00Z')
+
+    expect(recordedAtOf({ recordedAt: '2026-01-01T00:05:00Z' })).toBe(zoned)
+    expect(recordedAtOf({ recordedAt: '2026-01-01T00:05:00Z', recorded: '2026-01-01T00:00:00' })).toBe(zoned)
+    expect(recordedAtOf({ recorded: '2026-01-01T00:00:00' })).toBe(legacy)
+    expect(recordedAtOf({ recordedAt: null, recorded: '2026-01-01T00:00:00' })).toBe(legacy)
+    expect(recordedAtOf({ recordedAt: 'not a time', recorded: '2026-01-01T00:00:00' })).toBe(legacy)
+    expect(recordedAtOf({ recordedAt: null, recorded: null })).toBeUndefined()
+  })
+
   it('rejects a body that is not the documented shape', () => {
     expect(() => parseToken(JSON.stringify({ access_token: 'bad\ntoken', expires_in: 10 }))).toThrow(ProtocolError)
     expect(() => parseAccounts('{}')).toThrow(ProtocolError)
