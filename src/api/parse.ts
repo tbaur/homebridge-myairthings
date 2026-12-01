@@ -27,6 +27,8 @@ export interface DeviceRow {
   serialNumber: string
   name: string
   type: string
+  /** Airthings' name for the model, such as `Corentium Home 2`. Undefined when not sent. */
+  productName?: string
   /** Undefined when the payload omitted `sensors`. An empty array was present. */
   sensors?: string[]
 }
@@ -93,6 +95,7 @@ export function parseDevices(body: string): ParsedDeviceList {
       serialNumber: serialNumber.toLowerCase(),
       name: text(entry, 'name') ?? '',
       type: text(entry, 'type') ?? '',
+      productName: text(entry, 'productName'),
       sensors,
     })
   }

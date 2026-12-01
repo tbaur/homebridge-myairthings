@@ -139,7 +139,7 @@ class AirthingsPlatform {
                 host: this,
                 accessory,
                 displayName: accessory.displayName,
-                model: (0, names_1.modelLabel)(context.deviceType),
+                model: (0, names_1.modelLabel)(context.deviceType, context.productName),
                 serialNumber: context.serialNumber,
                 unavailable: false,
             });
@@ -284,13 +284,13 @@ class AirthingsPlatform {
             host: this,
             accessory,
             displayName: accessory.displayName,
-            model: (0, names_1.modelLabel)(snapshot.type),
+            model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
             unavailable: false,
         });
         handler.updateIdentity({
             displayName: accessory.displayName,
-            model: (0, names_1.modelLabel)(snapshot.type),
+            model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
         });
         handler.sync({ sensors: snapshot.sensors, battery, reading });
@@ -384,7 +384,7 @@ class AirthingsPlatform {
                 host: this,
                 accessory,
                 displayName: accessory.displayName,
-                model: (0, names_1.modelLabel)(context?.deviceType ?? ''),
+                model: (0, names_1.modelLabel)(context?.deviceType ?? '', context?.productName),
                 serialNumber: context?.serialNumber ?? accessory.UUID,
                 unavailable: true,
             });

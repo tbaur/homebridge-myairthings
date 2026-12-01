@@ -70,7 +70,7 @@ function describeMonitor(build, monitor) {
   const missing = Object.entries(PLAN_FIELDS)
     .filter(([planKey, field]) => plan[planKey] && monitor.reading[field] === undefined)
     .map(([planKey]) => planKey)
-  console.log(`  ${build.forLog(build.modelLabel(monitor.type))}  ${maskSerial(monitor.serialNumber)}  ${build.forLog(monitor.name)}`)
+  console.log(`  ${build.forLog(build.modelLabel(monitor.type, monitor.productName))}  ${maskSerial(monitor.serialNumber)}  ${build.forLog(monitor.name)}`)
   console.log(`    sensors  ${monitor.sensors.join(', ') || '(none)'}`)
   console.log(`    sample   ${monitor.samplePresent ? sampleAge(monitor.reading.recordedAt) : 'none this poll'}, ${monitor.reading.active ? 'active' : 'inactive'}`)
   console.log(`    readings ${describeReading(monitor.reading) || '(none)'}`)

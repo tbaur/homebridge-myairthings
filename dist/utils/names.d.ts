@@ -4,7 +4,7 @@
  * Licensed under the Apache License, Version 2.0
  * See LICENSE file for full license text
  *
- * @fileoverview Names HomeKit will accept, and a model label from the API's device type.
+ * @fileoverview Names HomeKit will accept, and the model label for a device.
  */
 /**
  * A name HomeKit accepts, made from an Airthings name.
@@ -15,5 +15,9 @@
 export declare function homeKitName(value: string, fallback: string): string;
 /** Shorten to the HomeKit limit without cutting a character in half. */
 export declare function truncate(value: string): string;
-/** `VIEW_PLUS` becomes `View Plus`, from the device `type` string. */
-export declare function modelLabel(type: string): string;
+/**
+ * The model shown in HomeKit: Airthings' `productName`, such as `Corentium Home 2`,
+ * when it sent one. Otherwise the device `type`, where `VIEW_PLUS` becomes
+ * `View Plus`. Some types are internal code names, so `productName` wins.
+ */
+export declare function modelLabel(type: string, productName?: string): string;

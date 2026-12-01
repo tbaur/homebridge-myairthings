@@ -49,6 +49,13 @@ describe('names and context', () => {
     expect(modelLabel('')).toBe('Airthings')
   })
 
+  it('prefers the product name Airthings sends over the type code name', () => {
+    expect(modelLabel('RAVEN_RADON', 'Corentium Home 2')).toBe('Corentium Home 2')
+    expect(modelLabel('VIEW_PLUS', undefined)).toBe('View Plus')
+    expect(modelLabel('VIEW_PLUS', '\u{1F33F}')).toBe('View Plus')
+    expect(modelLabel('', '#')).toBe('Airthings')
+  })
+
   it.each([
     [' Zone One\n', 'Zone One'],
     ['Zone #2', 'Zone 2'],
@@ -81,6 +88,9 @@ describe('names and context', () => {
   it('reads a cached context and refuses a bad serial', () => {
     expect(parseAccessoryContext({ serialNumber: '2960000001', sensors: ['temp', 1] })?.sensors).toEqual(['temp'])
     expect(parseAccessoryContext({ serialNumber: '**' })).toBeUndefined()
+    expect(parseAccessoryContext({ serialNumber: '2960000001', productName: 'Corentium Home 2' })?.productName).toBe('Corentium Home 2')
+    expect(parseAccessoryContext({ serialNumber: '2960000001', productName: 7 })?.productName).toBeUndefined()
+    expect(parseAccessoryContext({ serialNumber: '2960000001', productName: '' })?.productName).toBeUndefined()
   })
 })
 

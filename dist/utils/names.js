@@ -5,7 +5,7 @@
  * Licensed under the Apache License, Version 2.0
  * See LICENSE file for full license text
  *
- * @fileoverview Names HomeKit will accept, and a model label from the API's device type.
+ * @fileoverview Names HomeKit will accept, and the model label for a device.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.homeKitName = homeKitName;
@@ -46,8 +46,16 @@ function truncate(value) {
     }
     return result;
 }
-/** `VIEW_PLUS` becomes `View Plus`, from the device `type` string. */
-function modelLabel(type) {
+/**
+ * The model shown in HomeKit: Airthings' `productName`, such as `Corentium Home 2`,
+ * when it sent one. Otherwise the device `type`, where `VIEW_PLUS` becomes
+ * `View Plus`. Some types are internal code names, so `productName` wins.
+ */
+function modelLabel(type, productName) {
+    const fromType = typeLabel(type);
+    return productName === undefined ? fromType : homeKitName(productName, fromType);
+}
+function typeLabel(type) {
     const words = type.trim().split(/[^A-Za-z0-9]+/).filter((word) => word.length > 0);
     if (words.length === 0) {
         return 'Airthings';

@@ -30,7 +30,7 @@ export function startupLines(input: {
     lines.push(`removed ${input.removed}`)
   }
   for (const monitor of input.monitors) {
-    lines.push(`${forLog(modelLabel(monitor.type))} ${forLog(monitor.serialNumber)} ${forLog(monitor.name)}`)
+    lines.push(`${forLog(modelLabel(monitor.type, monitor.productName))} ${forLog(monitor.serialNumber)} ${forLog(monitor.name)}`)
   }
   return lines
 }

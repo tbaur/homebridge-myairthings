@@ -32,7 +32,7 @@ With no client id and no client secret, the plugin does not start and leaves cac
 
 Each monitor is one accessory in the Sensor category. HomeKit has no air quality category. Air Quality is the primary service, and the other services are linked to it, so the Home app shows one tile. A service is added only when the monitor's device list entry includes that sensor. Battery is added once a sample includes a battery level, and then stays.
 
-The accessory name is the monitor's name in the Airthings app, and the plugin updates it after a rename there. Characters HomeKit does not accept in a name, such as `#` or an emoji, become spaces. The plugin cannot see a name you set in the Home app. The model is the device type, for example View Plus.
+The accessory name is the monitor's name in the Airthings app, and the plugin updates it after a rename there. Characters HomeKit does not accept in a name, such as `#` or an emoji, become spaces. The plugin cannot see a name you set in the Home app. The model is the product name from Airthings, for example View Plus or Corentium Home 2.
 
 | Reading | Apple Home | Eve |
 | --- | --- | --- |

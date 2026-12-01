@@ -67,6 +67,12 @@ describe('parse', () => {
       rejected: ['no'],
       devices: [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }],
     })
+    expect(parseDevices(JSON.stringify({
+      devices: [
+        { serialNumber: '2989000001', name: 'Zone Two', type: 'RAVEN_RADON', productName: 'Corentium Home 2', sensors: [] },
+        { serialNumber: '2989000002', name: 'Zone Three', type: 'UNKNOWN', productName: null, sensors: [] },
+      ],
+    })).devices.map((device) => device.productName)).toEqual(['Corentium Home 2', undefined])
     const page = parseSensors(JSON.stringify({
       results: [{ serialNumber: '2960000001', recorded: '2026-01-01T00:00:00', batteryPercentage: 90, sensors: [{ sensorType: 'temp', value: 21, unit: 'c' }] }],
       hasNext: true,

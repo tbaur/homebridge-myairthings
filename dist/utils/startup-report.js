@@ -23,7 +23,7 @@ function startupLines(input) {
         lines.push(`removed ${input.removed}`);
     }
     for (const monitor of input.monitors) {
-        lines.push(`${(0, redact_1.forLog)((0, names_1.modelLabel)(monitor.type))} ${(0, redact_1.forLog)(monitor.serialNumber)} ${(0, redact_1.forLog)(monitor.name)}`);
+        lines.push(`${(0, redact_1.forLog)((0, names_1.modelLabel)(monitor.type, monitor.productName))} ${(0, redact_1.forLog)(monitor.serialNumber)} ${(0, redact_1.forLog)(monitor.name)}`);
     }
     return lines;
 }

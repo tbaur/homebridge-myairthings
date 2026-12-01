@@ -15,13 +15,14 @@ function parseAccessoryContext(value) {
     if (!isRecord(value)) {
         return undefined;
     }
-    const { serialNumber, deviceType, sensors, reportsBattery, recordedAt } = value;
+    const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt } = value;
     if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
         return undefined;
     }
     return {
         serialNumber,
         deviceType: typeof deviceType === 'string' ? deviceType : '',
+        productName: typeof productName === 'string' && productName.length > 0 ? productName : undefined,
         sensors: Array.isArray(sensors) ? sensors.filter((sensor) => typeof sensor === 'string') : [],
         reportsBattery: reportsBattery === true,
         recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
@@ -34,6 +35,7 @@ function writeContext(accessory, snapshot, reportsBattery) {
     const context = {
         serialNumber: snapshot.serialNumber,
         deviceType: snapshot.type,
+        productName: snapshot.productName,
         sensors: [...snapshot.sensors],
         reportsBattery,
         recordedAt: snapshot.reading.recordedAt,

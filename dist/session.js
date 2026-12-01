@@ -296,6 +296,7 @@ function publishable(device, readings) {
             serialNumber: device.serialNumber,
             name: device.name,
             type: device.type,
+            productName: device.productName,
             sensors: device.sensors,
             samplePresent: readings.has(device.serialNumber),
             reading: readings.get(device.serialNumber) ?? { active: false },

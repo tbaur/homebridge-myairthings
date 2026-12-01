@@ -50,6 +50,8 @@ export interface ListedDevice {
     serialNumber: string;
     name: string;
     type: string;
+    /** Airthings' name for the model. Shown instead of `type` when present. */
+    productName?: string;
     sensors: readonly string[];
     /** The payload omitted `sensors`. The session may keep the previous list. */
     sensorsOmitted?: boolean;
@@ -98,6 +100,7 @@ export interface MonitorSnapshot {
     serialNumber: string;
     name: string;
     type: string;
+    productName?: string;
     sensors: readonly string[];
     reading: NormalizedReading;
     /** False when this poll had no sample for the serial. The last reading stays. */
@@ -132,6 +135,8 @@ export interface CloudView {
 export interface AccessoryContext {
     serialNumber: string;
     deviceType: string;
+    /** So a restart shows the same model before the first poll. */
+    productName?: string;
     sensors: string[];
     reportsBattery: boolean;
     /** Sample time from the last poll, so a restart can still go inactive at three hours. */
