@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.1.3...v1.2.0) (2026-12-01)
+
+
+### Features
+
+* rate the air quality tile with the Airthings app thresholds ([#35](https://github.com/tbaur/homebridge-myairthings/issues/35)) ([549d091](https://github.com/tbaur/homebridge-myairthings/commit/549d091ebb48607e14cb591d5b27fb2cbdc4079f))
+
+
+### Bug Fixes
+
+* read the sample time from recordedAt ([#32](https://github.com/tbaur/homebridge-myairthings/issues/32)) ([3820244](https://github.com/tbaur/homebridge-myairthings/commit/3820244c56f94e0a5123134b421a7c9dba5a99e2))
+* show the Airthings product name as the model ([#33](https://github.com/tbaur/homebridge-myairthings/issues/33)) ([9cd3bff](https://github.com/tbaur/homebridge-myairthings/commit/9cd3bffaf276b60b5ae7cfc5f39f8c44cea7a9b4))
+
 ## [1.1.3](https://github.com/tbaur/homebridge-myairthings/compare/v1.1.2...v1.1.3) (2026-11-30)
 
 
