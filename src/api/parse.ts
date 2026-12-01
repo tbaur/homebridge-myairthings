@@ -123,14 +123,24 @@ function parseOneSample(
     return []
   }
   const sensors = Array.isArray(entry.sensors) ? entry.sensors.flatMap(parseSensor) : []
-  const recorded = text(entry, 'recorded')
   const battery = number(entry, 'batteryPercentage')
   return [{
     serialNumber: serialNumber.toLowerCase(),
     sensors,
-    recordedAt: recorded === undefined ? undefined : recordedAt(recorded),
+    // `recordedAt` carries its time zone. `recorded` is deprecated, has no
+    // zone, and is read only when `recordedAt` is missing or unreadable.
+    recordedAt: time(entry, 'recordedAt', recordedAt) ?? time(entry, 'recorded', recordedAt),
     batteryPercent: battery === undefined ? undefined : clamp(battery, 0, 100),
   }]
+}
+
+function time(
+  record: Record<string, unknown>,
+  key: string,
+  read: (value: string) => number | undefined,
+): number | undefined {
+  const value = text(record, key)
+  return value === undefined ? undefined : read(value)
 }
 
 function parseSensor(entry: unknown): SensorValue[] {
