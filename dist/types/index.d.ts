@@ -48,6 +48,8 @@ export interface ConfigResult {
 export interface ListedDevice {
     accountId: string;
     serialNumber: string;
+    /** The serial as Airthings sent it, for a URL. `serialNumber` is lowercase. */
+    apiSerialNumber: string;
     name: string;
     type: string;
     /** Airthings' name for the model. Shown instead of `type` when present. */
@@ -61,6 +63,18 @@ export interface SensorValue {
     sensorType: string;
     value: number;
     unit: string;
+}
+/** One sensor's rating ranges, as the thresholds endpoint sends them. */
+export interface SensorThresholds {
+    sensorType: string;
+    unit: string;
+    ranges: readonly RawRatingRange[];
+}
+/** `from` is inclusive and `to` exclusive. Undefined is no bound. */
+export interface RawRatingRange {
+    from?: number;
+    to?: number;
+    rating: string;
 }
 /** One device's latest sample. */
 export interface SensorRecord {
@@ -103,6 +117,8 @@ export interface MonitorSnapshot {
     productName?: string;
     sensors: readonly string[];
     reading: NormalizedReading;
+    /** The monitor's ranges from the Airthings app. Undefined until they have been read. */
+    thresholds?: DeviceThresholds;
     /** False when this poll had no sample for the serial. The last reading stays. */
     samplePresent: boolean;
 }
@@ -141,6 +157,8 @@ export interface AccessoryContext {
     reportsBattery: boolean;
     /** Sample time from the last poll, so a restart can still go inactive at three hours. */
     recordedAt?: number;
+    /** The last ranges read, so a restart rates the tile the same way before the first poll. */
+    thresholds?: DeviceThresholds;
 }
 /** Which HomeKit and Eve services a sensor list needs. */
 export interface SensorPlan {
@@ -159,3 +177,18 @@ export interface SensorPlan {
 }
 /** HomeKit Air Quality words. Excellent and Inferior are unused: Airthings has three bands. */
 export type AirQualityWord = 'unknown' | 'good' | 'fair' | 'poor';
+/** A rating Airthings gives a value. */
+export type Rating = Exclude<AirQualityWord, 'unknown'>;
+/** The readings that can set the tile. */
+export type RatedSensor = 'radon' | 'co2' | 'pm25' | 'voc';
+/** One range in this plugin's units: Bq/m³, ppm, µg/m³, and ppb. `from` is inclusive and `to` exclusive. */
+export interface RatingRange {
+    from?: number;
+    to?: number;
+    rating: Rating;
+}
+/**
+ * The ranges the Airthings app rates a monitor's readings with. A sensor
+ * with no entry, or a value outside every range, uses the built-in bands.
+ */
+export type DeviceThresholds = Partial<Record<RatedSensor, readonly RatingRange[]>>;

@@ -12,11 +12,16 @@
  * rejected or the hourly budget was spent. A rejected client is retried
  * quickly at first, then at the interval, but never more often than every
  * five minutes.
+ *
+ * After the samples, a poll reads the rating ranges of each monitor that
+ * is due. A failed read there is logged and tried again later. It does not
+ * fail the poll, because the samples are already read.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CloudSession = void 0;
 exports.backoffMs = backoffMs;
 const plan_1 = require("./readings/plan");
+const thresholds_1 = require("./readings/thresholds");
 const settings_1 = require("./settings");
 const errors_1 = require("./utils/errors");
 const report_1 = require("./readings/report");
@@ -44,6 +49,7 @@ class CloudSession {
     failedPolls = 0;
     failingSince;
     announcedUnknown = new Set();
+    thresholds = new Map();
     constructor(options) {
         this.options = options;
     }
@@ -100,14 +106,90 @@ class CloudSession {
         const batch = await this.options.client.listSamples(accountIds);
         this.logUnmapped(this.devices);
         this.logIgnored(batch.ignored);
+        await this.refreshThresholds(this.devices);
         const deviceListFresh = this.listUnreported;
         this.listUnreported = false;
         return {
             deviceListFresh,
             ignored: batch.ignored,
             listedSerials: this.devices.map((device) => device.serialNumber),
-            monitors: this.devices.flatMap((device) => publishable(device, batch.readings)),
+            monitors: this.devices.flatMap((device) => publishable(device, batch.readings, this.thresholds.get(device.serialNumber)?.thresholds)),
         };
+    }
+    /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
+    async refreshThresholds(devices) {
+        const listed = new Set(devices.map((device) => device.serialNumber));
+        for (const serial of [...this.thresholds.keys()]) {
+            if (!listed.has(serial)) {
+                this.thresholds.delete(serial);
+            }
+        }
+        const started = this.now();
+        for (const device of devices) {
+            const state = this.thresholds.get(device.serialNumber);
+            if (!ratesTile(device) || (state !== undefined && state.nextAt > this.now())) {
+                continue;
+            }
+            if (!this.budgetAllowsThresholds() || this.now() - started >= settings_1.THRESHOLDS_PASS_MS) {
+                return;
+            }
+            try {
+                const rows = await this.options.client.listThresholds(device.accountId, device.apiSerialNumber);
+                this.noteThresholds(device, (0, thresholds_1.deviceThresholds)(rows), state);
+            }
+            catch (error) {
+                if (error instanceof errors_1.AbortedError) {
+                    throw error;
+                }
+                this.noteThresholdFailure(device, error, state);
+                if (error instanceof errors_1.RateLimitedError) {
+                    return;
+                }
+            }
+        }
+    }
+    budgetAllowsThresholds() {
+        const budget = this.options.client.rateBudget?.();
+        return budget === undefined || budget.remaining > settings_1.THRESHOLDS_BUDGET_RESERVE;
+    }
+    noteThresholds(device, thresholds, state) {
+        const who = (0, redact_1.forLog)(deviceLabel(device));
+        if (state?.failureLogged === true) {
+            this.options.log.info(`${who}: Airthings rating ranges read again`);
+        }
+        if (state?.thresholds === undefined) {
+            const sensors = (0, thresholds_1.ratedSensors)(thresholds);
+            this.options.log.debug(`${who}: Airthings rating ranges for ${sensors.length > 0 ? sensors.join(', ') : 'no sensor on the tile'}`);
+        }
+        else if (!(0, thresholds_1.sameThresholds)(state.thresholds, thresholds)) {
+            this.options.log.info(`${who}: Airthings rating ranges changed`);
+        }
+        this.thresholds.set(device.serialNumber, {
+            thresholds,
+            nextAt: this.now() + settings_1.THRESHOLDS_REFRESH_MS,
+            failureLogged: false,
+        });
+    }
+    noteThresholdFailure(device, error, state) {
+        const waitMs = thresholdRetryMs(error);
+        if (state?.failureLogged !== true) {
+            // A 401 or 403 here is this monitor's ranges being refused. The samples
+            // were just read with the same token, so it is not the credentials.
+            const reason = error instanceof errors_1.AuthError ? 'Airthings refused them for this monitor' : (0, errors_1.describeError)(error);
+            const line = `${(0, redact_1.forLog)(deviceLabel(device))}: could not read the Airthings rating ranges: ${reason}`;
+            // A rate-limit message already says when to retry.
+            if (error instanceof errors_1.RateLimitedError) {
+                this.options.log.info(line);
+            }
+            else {
+                this.options.log.warn(`${line}. Trying again in ${(0, report_1.formatDuration)(waitMs)}`);
+            }
+        }
+        this.thresholds.set(device.serialNumber, {
+            thresholds: state?.thresholds,
+            nextAt: this.now() + waitMs,
+            failureLogged: true,
+        });
     }
     fail(error) {
         if (error instanceof errors_1.AbortedError) {
@@ -287,7 +369,29 @@ function dedupe(devices, log) {
     }
     return unique;
 }
-function publishable(device, readings) {
+/**
+ * When to read a monitor's ranges again after a failure: the wait a 429
+ * names, soon after a failure that may pass, and at the normal refresh after
+ * a refusal or an answer that will not change on its own.
+ */
+function thresholdRetryMs(error) {
+    if (error instanceof errors_1.RateLimitedError) {
+        return error.retryAfterMs;
+    }
+    const lasting = error instanceof errors_1.AuthError
+        || error instanceof errors_1.ProtocolError
+        || (error instanceof errors_1.HttpStatusError && error.status < 500 && error.status !== 408);
+    return lasting ? settings_1.THRESHOLDS_REFRESH_MS : settings_1.THRESHOLDS_RETRY_MS;
+}
+/** True when the device has a sensor that can set the tile, so its ranges are worth a request. */
+function ratesTile(device) {
+    const plan = (0, plan_1.planFor)(device.sensors);
+    return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.voc;
+}
+function deviceLabel(device) {
+    return device.name.trim().length > 0 ? device.name : device.serialNumber;
+}
+function publishable(device, readings, thresholds) {
     if (!(0, plan_1.hasPublishableSensor)((0, plan_1.planFor)(device.sensors))) {
         return [];
     }
@@ -300,5 +404,6 @@ function publishable(device, readings) {
             sensors: device.sensors,
             samplePresent: readings.has(device.serialNumber),
             reading: readings.get(device.serialNumber) ?? { active: false },
+            thresholds,
         }];
 }

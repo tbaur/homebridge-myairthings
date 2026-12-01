@@ -6,11 +6,12 @@
 [![Node.js](https://img.shields.io/node/v/homebridge-myairthings?style=flat-square)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Every monitor on your Airthings account becomes one air-quality accessory. On a monitor that measures radon, the tile says Good, Fair, or Poor from the radon level.
+**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Every monitor on your Airthings account becomes one air-quality accessory. On a monitor that measures radon, the tile says Good, Fair, or Poor from the radon level, rated the same way as the Airthings app.
 
 ## Features
 
 - **One accessory per monitor.** The serial number is the identity, so the accessory keeps its room and automations.
+- **The tile agrees with the Airthings app.** It uses the thresholds set for each monitor in the app, or Airthings' defaults.
 - **Apple Home shows what it understands:** temperature, humidity, carbon dioxide, PM2.5, VOC, light, and battery, for the sensors each monitor has.
 - **Eve shows the rest:** radon (short and long term), air pressure, and VOC in ppb.
 - **Keeps working through outages.** When Airthings cannot be reached, the sensors keep their last numbers and go inactive. Accessories are never removed because a poll failed.

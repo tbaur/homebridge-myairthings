@@ -63,6 +63,7 @@ class AirthingsClient {
                 devices.push({
                     accountId: account.id,
                     serialNumber: row.serialNumber,
+                    apiSerialNumber: row.apiSerialNumber,
                     name: row.name,
                     type: row.type,
                     productName: row.productName,
@@ -87,6 +88,10 @@ class AirthingsClient {
             ignored.push(...page.ignored);
         }
         return { readings, ignored };
+    }
+    async listThresholds(accountId, serialNumber) {
+        this.assertBudget();
+        return (0, parse_1.parseThresholds)((await this.authorized((0, urls_1.thresholdsUrl)(accountId, serialNumber), 'thresholds')).body);
     }
     async sensorPages(accountId) {
         const readings = new Map();

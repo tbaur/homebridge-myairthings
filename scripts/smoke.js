@@ -19,7 +19,9 @@
  * prompt. Never a command-line flag for the secret.
  *
  * One run is a token request plus three of the 120 requests Airthings allows
- * an hour: accounts, devices, and one sensor page per account.
+ * an hour: accounts, devices, and one sensor page per account. Then one
+ * request per monitor for the rating ranges of the sensors that can set the
+ * tile.
  *
  * Output describes your account: monitor names, types and readings. Serial
  * numbers are masked. Read it before attaching it to a public issue.
@@ -74,7 +76,9 @@ function describeMonitor(build, monitor) {
   console.log(`    sensors  ${monitor.sensors.join(', ') || '(none)'}`)
   console.log(`    sample   ${monitor.samplePresent ? sampleAge(monitor.reading.recordedAt) : 'none this poll'}, ${monitor.reading.active ? 'active' : 'inactive'}`)
   console.log(`    readings ${describeReading(monitor.reading) || '(none)'}`)
-  console.log(`    tile     ${build.airQuality(plan, monitor.reading)}`)
+  console.log(`    tile     ${build.airQuality(plan, monitor.reading, monitor.thresholds)}`)
+  const rated = build.ratedSensors(monitor.thresholds)
+  console.log(`    ranges   ${rated.length > 0 ? `Airthings app for ${rated.join(', ')}` : 'built-in'}`)
   if (missing.length > 0) {
     console.log(`    missing  ${missing.join(', ')} (listed by the device, absent from the sample)`)
   }
@@ -83,11 +87,11 @@ function describeMonitor(build, monitor) {
 
 async function main() {
   const flags = parseFlags(process.argv.slice(2), OPTIONS)
-  const build = requireBuild(['api/client', 'session', 'readings/plan', 'readings/quality', 'utils/names', 'utils/redact'])
+  const build = requireBuild(['api/client', 'session', 'readings/plan', 'readings/quality', 'readings/thresholds', 'utils/names', 'utils/redact'])
   const log = consoleLogger({ verbose: flags.verbose === true })
   const credentials = await resolveClient()
 
-  console.log('\n=== token, accounts, devices, samples ===')
+  console.log('\n=== token, accounts, devices, samples, rating ranges ===')
   const client = new build.AirthingsClient({ ...credentials, log })
   const session = new build.CloudSession({ client, log, intervalMs: 300_000 })
   const outcome = await session.poll()

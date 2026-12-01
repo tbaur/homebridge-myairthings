@@ -13,13 +13,15 @@
  * points (two below 20%) or crosses the low level, or when its samples fall behind. A sample with the same readings, or a poll that
  * returns the same sample again, writes nothing.
  */
-import type { NormalizedReading, SensorPlan } from '../types';
+import type { DeviceThresholds, NormalizedReading, SensorPlan } from '../types';
 export interface ReportInput {
     serialNumber: string;
     /** The HomeKit name, which the user may have changed. */
     name: string;
     plan: SensorPlan;
     reading: NormalizedReading;
+    /** The Airthings app's ranges, when they have been read. */
+    thresholds?: DeviceThresholds;
     co2AlertPpm: number;
     pollIntervalMs: number;
     now: number;

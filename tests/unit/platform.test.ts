@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import type * as Sqlite from 'node:sqlite'
 
 import { Accessory, Categories, Characteristic, Service, uuid } from '@homebridge/hap-nodejs'
-import type { API, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
+import type { API, HAP, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import type { JsonRequest } from '../../src/api/http'
 import { requestJson } from '../../src/api/http'
@@ -24,7 +24,7 @@ import {
   staleSignalName,
   staleSummary,
 } from '../../src/airthings-signals'
-import { PRESSURE, RADON_SHORT } from '../../src/devices/eve'
+import { ensureCustom, PRESSURE, RADON_SHORT, RADON_SHORT_SPEC } from '../../src/devices/eve'
 import { AirthingsPlatform } from '../../src/platform'
 import { PLUGIN_NAME, STALE_AFTER_MS } from '../../src/settings'
 import { fakeClientId, fakeClientSecret } from '../helpers/secrets'
@@ -63,8 +63,16 @@ function sample(serial: string, sensors: unknown[]): unknown {
   return { serialNumber: serial, recorded: new Date().toISOString(), batteryPercentage: 9, sensors }
 }
 
+/** Ranges under which the default radon sample of 40 Bq/m³ is fair. The built-in bands call it good. */
+const STRICT_RADON = [{
+  sensorType: 'radonShortTermAvg',
+  unit: 'bq',
+  ranges: [{ from: null, to: 30, rating: 'GOOD' }, { from: 30, to: 300, rating: 'FAIR' }, { from: 300, to: null, rating: 'POOR' }],
+}]
+
 describe('AirthingsPlatform', () => {
   const devices: unknown[] = []
+  let thresholdRows: unknown[] = []
   const registered: TestAccessory[] = []
   const removed: TestAccessory[] = []
   const lines: string[] = []
@@ -120,6 +128,7 @@ describe('AirthingsPlatform', () => {
     registered.splice(0)
     removed.splice(0)
     lines.splice(0)
+    thresholdRows = []
     transport.mockImplementation(async (request: JsonRequest) => {
       if (request.url.endsWith('/token')) {
         return { status: 200, body: JSON.stringify({ access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 }), headers: {} }
@@ -129,6 +138,9 @@ describe('AirthingsPlatform', () => {
       }
       if (request.url.endsWith('/devices')) {
         return { status: 200, body: JSON.stringify({ devices }), headers: {} }
+      }
+      if (request.url.includes('/thresholds?')) {
+        return { status: 200, body: JSON.stringify({ sensorThresholds: thresholdRows }), headers: {} }
       }
       return {
         status: 200,
@@ -224,6 +236,89 @@ describe('AirthingsPlatform', () => {
     expect(registered.find((accessory) => accessory.displayName === 'Zone Two')?.context.productName).toBe('Corentium Home 2')
     expect(lines).toContainEqual(expect.stringContaining('Corentium Home 2'))
     expect(lines.some((line) => line.includes('Raven Radon'))).toBe(false)
+  })
+
+  it('rates the tile with the ranges from the Airthings app and keeps them on the accessory', async () => {
+    thresholdRows = STRICT_RADON
+    const api = bridge()
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    const plus = registered.find((accessory) => accessory.displayName === 'Zone One')
+    expect(plus?.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality).value)
+      .toBe(Characteristic.AirQuality.FAIR)
+    expect(plus?.context.thresholds).toEqual({
+      radon: [{ to: 30, rating: 'good' }, { from: 30, to: 300, rating: 'fair' }, { from: 300, rating: 'poor' }],
+    })
+    expect(lines).toContainEqual(expect.stringMatching(/^info Zone One: Radon 40 Bq\/m³, .*Air fair/))
+    expect(transport.mock.calls.filter(([request]) => request.url.includes('/thresholds?'))).toHaveLength(2)
+  })
+
+  it('keeps rating the tile with cached ranges when Airthings cannot send them', async () => {
+    transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+    const api = bridge()
+    const cached = new TestAccessory('Zone One', uuid.generate('restored-ranges'))
+    cached.context = {
+      serialNumber: PLUS,
+      deviceType: 'VIEW_PLUS',
+      sensors: ['radonShortTermAvg'],
+      reportsBattery: false,
+      recordedAt: Date.now(),
+      thresholds: { radon: [{ to: 30, rating: 'good' }, { from: 30, rating: 'fair' }] },
+    }
+    const air = cached.addService(Service.AirQualitySensor)
+    ensureCustom(air, { Characteristic } as unknown as HAP, RADON_SHORT_SPEC)
+    air.getCharacteristic(RADON_SHORT)?.updateValue(40)
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    platform.configureAccessory(cached as unknown as PlatformAccessory)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    expect(air.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.FAIR)
+  })
+
+  it('uses the cached ranges after a poll whose ranges request failed', async () => {
+    const current = transport.getMockImplementation()
+    transport.mockImplementation(async (request) => (
+      request.url.includes('/thresholds?')
+        ? { status: 500, body: '', headers: {} }
+        : current?.(request) ?? { status: 500, body: '', headers: {} }
+    ))
+    const api = bridge()
+    const cached = new TestAccessory('Zone One', uuid.generate(`${PLUGIN_NAME}:${PLUS}`))
+    const ranges = { radon: [{ to: 30, rating: 'good' }, { from: 30, rating: 'fair' }] }
+    cached.context = {
+      serialNumber: PLUS,
+      deviceType: 'VIEW_PLUS',
+      sensors: ['radonShortTermAvg'],
+      reportsBattery: false,
+      thresholds: ranges,
+    }
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    platform.configureAccessory(cached as unknown as PlatformAccessory)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    expect(cached.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality).value)
+      .toBe(Characteristic.AirQuality.FAIR)
+    expect(cached.context.thresholds).toEqual(ranges)
+    expect(lines).toContainEqual(expect.stringMatching(/^warn Zone One: could not read the Airthings rating ranges: /))
   })
 
   it('keeps the poll line at debug when the debug setting is off', async () => {

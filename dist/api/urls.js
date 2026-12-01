@@ -5,13 +5,14 @@
  * Licensed under the Apache License, Version 2.0
  * See LICENSE file for full license text
  *
- * @fileoverview Paths on the consumer API. Account ids are checked before
- * they are placed in a URL.
+ * @fileoverview Paths on the consumer API. Account ids and serial numbers
+ * are checked before they are placed in a URL.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.accountsUrl = accountsUrl;
 exports.devicesUrl = devicesUrl;
 exports.sensorsUrl = sensorsUrl;
+exports.thresholdsUrl = thresholdsUrl;
 const settings_1 = require("../settings");
 const errors_1 = require("../utils/errors");
 /**
@@ -20,6 +21,8 @@ const errors_1 = require("../utils/errors");
  * anything that could change the path: `/`, `.`, `%`, `?`, or `#`.
  */
 const ACCOUNT_ID = /^[0-9A-Za-z_-]{1,128}$/;
+/** The serial shape the device list accepts. */
+const SERIAL_NUMBER = /^[0-9A-Za-z]{4,32}$/;
 function accountsUrl() {
     return `${settings_1.API_ORIGIN}/v1/accounts`;
 }
@@ -32,6 +35,13 @@ function sensorsUrl(accountId, page) {
         pageNumber: String(page),
     });
     return `${settings_1.API_ORIGIN}/v1/accounts/${requireAccountId(accountId)}/sensors?${params.toString()}`;
+}
+function thresholdsUrl(accountId, serialNumber) {
+    if (!SERIAL_NUMBER.test(serialNumber)) {
+        throw new errors_1.ProtocolError('Airthings returned a serial number this plugin will not put in a URL');
+    }
+    const params = new URLSearchParams({ unit: 'metric' });
+    return `${settings_1.API_ORIGIN}/v1/accounts/${requireAccountId(accountId)}/devices/${serialNumber}/thresholds?${params.toString()}`;
 }
 function requireAccountId(accountId) {
     if (!ACCOUNT_ID.test(accountId)) {

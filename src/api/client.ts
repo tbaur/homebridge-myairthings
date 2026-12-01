@@ -13,8 +13,8 @@
 import type { HttpResponse, JsonRequest } from './http'
 import { requestJson } from './http'
 import { rateLimitWaitMs } from './rate-limit'
-import { parseAccounts, parseDevices, parseSensors, parseToken } from './parse'
-import { accountsUrl, devicesUrl, sensorsUrl } from './urls'
+import { parseAccounts, parseDevices, parseSensors, parseThresholds, parseToken } from './parse'
+import { accountsUrl, devicesUrl, sensorsUrl, thresholdsUrl } from './urls'
 import { normalizeSample, parseRecordedAt } from '../readings/sample'
 import {
   CONNECT_TIMEOUT_MS,
@@ -25,7 +25,7 @@ import {
   TOKEN_SCOPE,
   TOKEN_URL,
 } from '../settings'
-import type { ListedDevice, NormalizedReading, PluginLogger } from '../types'
+import type { ListedDevice, NormalizedReading, PluginLogger, SensorThresholds } from '../types'
 import { AuthError, ConnectionError, HttpStatusError, NoAccountsError, ProtocolError, RateLimitedError } from '../utils/errors'
 import { forLog } from '../utils/redact'
 
@@ -46,6 +46,8 @@ export interface CloudClient {
   rateBudget?(): RateBudget | undefined
   listDevices(): Promise<ListedDevice[]>
   listSamples(accountIds: readonly string[]): Promise<SampleBatch>
+  /** One monitor's rating ranges. `serialNumber` is the serial as Airthings sent it. */
+  listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>
   abort(): void
 }
 
@@ -109,6 +111,7 @@ export class AirthingsClient implements CloudClient {
         devices.push({
           accountId: account.id,
           serialNumber: row.serialNumber,
+          apiSerialNumber: row.apiSerialNumber,
           name: row.name,
           type: row.type,
           productName: row.productName,
@@ -134,6 +137,11 @@ export class AirthingsClient implements CloudClient {
       ignored.push(...page.ignored)
     }
     return { readings, ignored }
+  }
+
+  async listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]> {
+    this.assertBudget()
+    return parseThresholds((await this.authorized(thresholdsUrl(accountId, serialNumber), 'thresholds')).body)
   }
 
   private async sensorPages(accountId: string): Promise<SampleBatch> {

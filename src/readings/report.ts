@@ -14,10 +14,11 @@
  * returns the same sample again, writes nothing.
  */
 
-import type { AirQualityWord, NormalizedReading, SensorPlan } from '../types'
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types'
 import { LOW_BATTERY_PERCENT } from '../settings'
 import { forLog } from '../utils/redact'
 import { airQuality, qualityCause } from './quality'
+import { sameThresholds } from './thresholds'
 
 /** A battery line is written each time the level falls this far below the last one logged. */
 const BATTERY_STEP_PERCENT = 5
@@ -65,6 +66,8 @@ export interface ReportInput {
   name: string
   plan: SensorPlan
   reading: NormalizedReading
+  /** The Airthings app's ranges, when they have been read. */
+  thresholds?: DeviceThresholds
   co2AlertPpm: number
   pollIntervalMs: number
   now: number
@@ -76,6 +79,8 @@ interface MonitorMemory {
   /** The reading the last summary line showed; changes are measured from it. */
   logged: NormalizedReading
   quality: AirQualityWord
+  /** The ranges `quality` was rated with. */
+  thresholds?: DeviceThresholds
   /** Time between the last two samples, when two have been seen. */
   sampleGapMs?: number
   co2High: boolean
@@ -96,7 +101,7 @@ export class ReadingReporter {
   private readonly memory = new Map<string, MonitorMemory>()
 
   observe(input: ReportInput): ReportResult {
-    const { reading, now } = input
+    const { reading } = input
     const recordedAt = reading.recordedAt
     const previous = this.memory.get(input.serialNumber)
     const name = forLog(input.name)
@@ -119,17 +124,18 @@ export class ReadingReporter {
     }
     let logged = previous?.logged
     if (logged === undefined || resumed || valuesMoved(logged, reading)) {
-      lines.push(`${name}: ${summary(logged, reading, input.plan, now)}`)
+      lines.push(`${name}: ${summary(logged, input)}`)
       logged = nextLogged(logged, reading)
     }
 
     // A sample without the readings that set the tile does not count as a
     // level change; the last known level stays the one to compare against.
-    const measured = airQuality(input.plan, reading)
-    const quality = measured === 'unknown' ? previous?.quality ?? 'unknown' : measured
-    if (previous !== undefined && measured !== 'unknown' && measured !== previous.quality) {
-      const cause = qualityCause(input.plan, reading, previous.reading)
-      lines.push(`${name}: Air ${previous.quality} → ${measured}${cause === undefined ? '' : ` (${cause})`}`)
+    const measured = airQuality(input.plan, reading, input.thresholds)
+    const before = previous === undefined ? 'unknown' : earlierQuality(previous, input)
+    const quality = measured === 'unknown' ? before : measured
+    if (previous !== undefined && measured !== 'unknown' && measured !== before) {
+      const cause = qualityCause(input.plan, reading, previous.reading, input.thresholds)
+      lines.push(`${name}: Air ${before} → ${measured}${cause === undefined ? '' : ` (${cause})`}`)
     }
 
     let co2High = previous?.co2High ?? false
@@ -169,6 +175,7 @@ export class ReadingReporter {
       reading,
       logged,
       quality,
+      thresholds: input.thresholds,
       // A gap that ended a late stretch is not the monitor's normal cadence,
       // unless it is the only gap seen so far.
       sampleGapMs: previous?.lateLogged === true && previous.sampleGapMs !== undefined ? previous.sampleGapMs : gapMs,
@@ -199,6 +206,20 @@ export class ReadingReporter {
   }
 }
 
+/**
+ * The level to compare a new sample against. When the ranges changed in the
+ * Airthings app, the last sample is rated again with the new ones, so the
+ * change in ranges is not reported as a change in the air. The session logs
+ * the change in ranges itself.
+ */
+function earlierQuality(previous: MonitorMemory, input: ReportInput): AirQualityWord {
+  if (sameThresholds(previous.thresholds, input.thresholds)) {
+    return previous.quality
+  }
+  const rerated = airQuality(input.plan, previous.reading, input.thresholds)
+  return rerated === 'unknown' ? previous.quality : rerated
+}
+
 /** True when a reading moved at least its step from the value last logged. Battery has its own lines. */
 function moved(field: Field, logged: NormalizedReading, reading: NormalizedReading): boolean {
   const before = logged[field.key]
@@ -227,12 +248,8 @@ function nextLogged(logged: NormalizedReading | undefined, reading: NormalizedRe
   return next
 }
 
-function summary(
-  logged: NormalizedReading | undefined,
-  reading: NormalizedReading,
-  plan: SensorPlan,
-  now: number,
-): string {
+function summary(logged: NormalizedReading | undefined, input: ReportInput): string {
+  const { reading, plan, now, thresholds } = input
   const parts: string[] = []
   for (const field of FIELDS) {
     const value = reading[field.key]
@@ -247,7 +264,7 @@ function summary(
       : `${text}${field.unit}`
     parts.push(field.label === '' ? shown : `${field.label} ${shown}`)
   }
-  const quality = airQuality(plan, reading)
+  const quality = airQuality(plan, reading, thresholds)
   if (quality !== 'unknown') {
     parts.push(`Air ${quality}`)
   }

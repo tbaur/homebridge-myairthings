@@ -11,13 +11,26 @@
  * rejected or the hourly budget was spent. A rejected client is retried
  * quickly at first, then at the interval, but never more often than every
  * five minutes.
+ *
+ * After the samples, a poll reads the rating ranges of each monitor that
+ * is due. A failed read there is logged and tried again later. It does not
+ * fail the poll, because the samples are already read.
  */
 
 import type { CloudClient } from './api/client'
 import { hasPublishableSensor, planFor, unknownSensorNames } from './readings/plan'
-import { DEVICE_LIST_EVERY, FAILURES_BEFORE_STALE } from './settings'
+import { deviceThresholds, ratedSensors, sameThresholds } from './readings/thresholds'
+import {
+  DEVICE_LIST_EVERY,
+  FAILURES_BEFORE_STALE,
+  THRESHOLDS_BUDGET_RESERVE,
+  THRESHOLDS_PASS_MS,
+  THRESHOLDS_REFRESH_MS,
+  THRESHOLDS_RETRY_MS,
+} from './settings'
 import type {
   CloudView,
+  DeviceThresholds,
   ListedDevice,
   MonitorSnapshot,
   NormalizedReading,
@@ -39,6 +52,15 @@ import { forLog } from './utils/redact'
 
 const BACKOFF_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 const SETTLED_BACKOFF_MS = 300_000
+
+interface ThresholdState {
+  /** The last ranges read in this run. */
+  thresholds?: DeviceThresholds
+  /** When to read them again. */
+  nextAt: number
+  /** A failed read was logged, and no read has succeeded since. */
+  failureLogged: boolean
+}
 
 interface SessionOptions {
   client: CloudClient
@@ -67,6 +89,7 @@ export class CloudSession {
   private failedPolls = 0
   private failingSince?: number
   private readonly announcedUnknown = new Set<string>()
+  private readonly thresholds = new Map<string, ThresholdState>()
 
   constructor(private readonly options: SessionOptions) {}
 
@@ -123,14 +146,95 @@ export class CloudSession {
     const batch = await this.options.client.listSamples(accountIds)
     this.logUnmapped(this.devices)
     this.logIgnored(batch.ignored)
+    await this.refreshThresholds(this.devices)
     const deviceListFresh = this.listUnreported
     this.listUnreported = false
     return {
       deviceListFresh,
       ignored: batch.ignored,
       listedSerials: this.devices.map((device) => device.serialNumber),
-      monitors: this.devices.flatMap((device) => publishable(device, batch.readings)),
+      monitors: this.devices.flatMap((device) => publishable(
+        device,
+        batch.readings,
+        this.thresholds.get(device.serialNumber)?.thresholds,
+      )),
     }
+  }
+
+  /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
+  private async refreshThresholds(devices: readonly ListedDevice[]): Promise<void> {
+    const listed = new Set(devices.map((device) => device.serialNumber))
+    for (const serial of [...this.thresholds.keys()]) {
+      if (!listed.has(serial)) {
+        this.thresholds.delete(serial)
+      }
+    }
+    const started = this.now()
+    for (const device of devices) {
+      const state = this.thresholds.get(device.serialNumber)
+      if (!ratesTile(device) || (state !== undefined && state.nextAt > this.now())) {
+        continue
+      }
+      if (!this.budgetAllowsThresholds() || this.now() - started >= THRESHOLDS_PASS_MS) {
+        return
+      }
+      try {
+        const rows = await this.options.client.listThresholds(device.accountId, device.apiSerialNumber)
+        this.noteThresholds(device, deviceThresholds(rows), state)
+      } catch (error) {
+        if (error instanceof AbortedError) {
+          throw error
+        }
+        this.noteThresholdFailure(device, error, state)
+        if (error instanceof RateLimitedError) {
+          return
+        }
+      }
+    }
+  }
+
+  private budgetAllowsThresholds(): boolean {
+    const budget = this.options.client.rateBudget?.()
+    return budget === undefined || budget.remaining > THRESHOLDS_BUDGET_RESERVE
+  }
+
+  private noteThresholds(device: ListedDevice, thresholds: DeviceThresholds, state: ThresholdState | undefined): void {
+    const who = forLog(deviceLabel(device))
+    if (state?.failureLogged === true) {
+      this.options.log.info(`${who}: Airthings rating ranges read again`)
+    }
+    if (state?.thresholds === undefined) {
+      const sensors = ratedSensors(thresholds)
+      this.options.log.debug(`${who}: Airthings rating ranges for ${sensors.length > 0 ? sensors.join(', ') : 'no sensor on the tile'}`)
+    } else if (!sameThresholds(state.thresholds, thresholds)) {
+      this.options.log.info(`${who}: Airthings rating ranges changed`)
+    }
+    this.thresholds.set(device.serialNumber, {
+      thresholds,
+      nextAt: this.now() + THRESHOLDS_REFRESH_MS,
+      failureLogged: false,
+    })
+  }
+
+  private noteThresholdFailure(device: ListedDevice, error: unknown, state: ThresholdState | undefined): void {
+    const waitMs = thresholdRetryMs(error)
+    if (state?.failureLogged !== true) {
+      // A 401 or 403 here is this monitor's ranges being refused. The samples
+      // were just read with the same token, so it is not the credentials.
+      const reason = error instanceof AuthError ? 'Airthings refused them for this monitor' : describeError(error)
+      const line = `${forLog(deviceLabel(device))}: could not read the Airthings rating ranges: ${reason}`
+      // A rate-limit message already says when to retry.
+      if (error instanceof RateLimitedError) {
+        this.options.log.info(line)
+      } else {
+        this.options.log.warn(`${line}. Trying again in ${formatDuration(waitMs)}`)
+      }
+    }
+    this.thresholds.set(device.serialNumber, {
+      thresholds: state?.thresholds,
+      nextAt: this.now() + waitMs,
+      failureLogged: true,
+    })
   }
 
   private fail(error: unknown): PollOutcome {
@@ -323,9 +427,35 @@ function dedupe(devices: readonly ListedDevice[], log: PluginLogger): ListedDevi
   return unique
 }
 
+/**
+ * When to read a monitor's ranges again after a failure: the wait a 429
+ * names, soon after a failure that may pass, and at the normal refresh after
+ * a refusal or an answer that will not change on its own.
+ */
+function thresholdRetryMs(error: unknown): number {
+  if (error instanceof RateLimitedError) {
+    return error.retryAfterMs
+  }
+  const lasting = error instanceof AuthError
+    || error instanceof ProtocolError
+    || (error instanceof HttpStatusError && error.status < 500 && error.status !== 408)
+  return lasting ? THRESHOLDS_REFRESH_MS : THRESHOLDS_RETRY_MS
+}
+
+/** True when the device has a sensor that can set the tile, so its ranges are worth a request. */
+function ratesTile(device: ListedDevice): boolean {
+  const plan = planFor(device.sensors)
+  return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.voc
+}
+
+function deviceLabel(device: ListedDevice): string {
+  return device.name.trim().length > 0 ? device.name : device.serialNumber
+}
+
 function publishable(
   device: ListedDevice,
   readings: ReadonlyMap<string, NormalizedReading>,
+  thresholds: DeviceThresholds | undefined,
 ): MonitorSnapshot[] {
   if (!hasPublishableSensor(planFor(device.sensors))) {
     return []
@@ -339,5 +469,6 @@ function publishable(
     sensors: device.sensors,
     samplePresent: readings.has(device.serialNumber),
     reading: readings.get(device.serialNumber) ?? { active: false },
+    thresholds,
   }]
 }

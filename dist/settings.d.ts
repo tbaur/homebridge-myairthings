@@ -52,6 +52,29 @@ export declare const MIN_REFRESH_SEC = 60;
 export declare const MAX_REFRESH_SEC = 3600;
 /** How many successful polls between device-list refreshes. */
 export declare const DEVICE_LIST_EVERY = 6;
+/**
+ * How often a monitor's rating ranges are read again. They change only when
+ * someone edits the thresholds in the Airthings app, and a restart reads them
+ * at once. Five monitors cost five requests every six hours.
+ */
+export declare const THRESHOLDS_REFRESH_MS: number;
+/**
+ * Wait after a failed read of a monitor's rating ranges that may pass, such
+ * as a network failure or a 5xx, before trying it again. A refusal or an
+ * answer this plugin cannot read waits THRESHOLDS_REFRESH_MS instead.
+ */
+export declare const THRESHOLDS_RETRY_MS: number;
+/**
+ * A poll starts no new read of rating ranges once its ranges reads have taken
+ * this long. The samples are already read, and they reach HomeKit only when
+ * the poll ends. The monitors left over are read on the next poll.
+ */
+export declare const THRESHOLDS_PASS_MS = 15000;
+/**
+ * Requests left in the hour at or below which rating ranges wait for a later
+ * poll, so samples keep their share of the budget.
+ */
+export declare const THRESHOLDS_BUDGET_RESERVE = 10;
 /** Sensor pages of 50. A home does not have 250 monitors; more is a loop. */
 export declare const MAX_SENSOR_PAGES = 5;
 /** A reading older than this is inactive. Radon itself updates about hourly. */
