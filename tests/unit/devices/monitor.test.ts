@@ -7,7 +7,7 @@
  * One monitor, with real HAP services and no network.
  */
 
-import { Accessory, Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs'
+import { Accessory, Characteristic, Formats, HAPStatus, HapStatusError, Perms, Service, uuid } from '@homebridge/hap-nodejs'
 import type { API, HAP, Logging, PlatformAccessory } from 'homebridge'
 
 import { MOLD, PM1, PRESSURE, RADON_LONG, RADON_SHORT, SOUND, VOC_PPB } from '../../../src/devices/eve'
@@ -41,7 +41,7 @@ function reading(overrides: Partial<NormalizedReading> = {}): NormalizedReading 
 }
 
 function host(expired: string[], lines: string[] = []): AccessoryHost {
-  const hap = { Service, Characteristic, uuid } as unknown as HAP
+  const hap = { Service, Characteristic, Formats, Perms, uuid } as unknown as HAP
   return {
     api: { hap } as unknown as API,
     hap,
@@ -67,7 +67,7 @@ describe('MonitorAccessory', () => {
   const expired: string[] = []
 
   it('answers every read with No Response while the plugin is disabled', async () => {
-    const hap = { Service, Characteristic, uuid, HapStatusError, HAPStatus } as unknown as HAP
+    const hap = { Service, Characteristic, Formats, Perms, uuid, HapStatusError, HAPStatus } as unknown as HAP
     const target = accessory()
     target.addService(Service.AirQualitySensor)
     new MonitorAccessory({

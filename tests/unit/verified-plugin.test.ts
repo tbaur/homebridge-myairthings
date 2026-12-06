@@ -5,7 +5,7 @@
  * See LICENSE file for full license text
  */
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import {
@@ -117,5 +117,18 @@ describe('package.json', () => {
     expect(manifest.engines?.homebridge).toBe('^2.0.0')
     expect(manifest.dependencies).toBeUndefined()
     expect(manifest.files).toEqual(expect.arrayContaining(['dist/**/*', 'config.schema.json']))
+  })
+
+  it('never loads homebridge or HAP at run time, because neither is a dependency', () => {
+    // A value imported from homebridge, such as one of HAP's enums, compiles
+    // to a require that fails where homebridge is not installed beside the
+    // plugin. Values come from the HAP object Homebridge hands the plugin.
+    const dist = resolve(ROOT, 'dist')
+    const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.js'))
+    const loading = files.filter((file) =>
+      /require\(["'](homebridge|@homebridge\/hap-nodejs)["']\)/.test(readFileSync(resolve(dist, file), 'utf8')))
+
+    expect(files.length).toBeGreaterThan(0)
+    expect(loading).toEqual([])
   })
 })
