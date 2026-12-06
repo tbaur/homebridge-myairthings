@@ -13,7 +13,7 @@
  * are Eve's. PM1, mold risk, and sound have no Eve UUID; they are labeled
  * for apps that show every characteristic.
  */
-import { type CharacteristicProps, type HAP, type Service } from 'homebridge';
+import type { HAP, Service } from 'homebridge';
 /** Airthings GATT: radon one-day average, Bq/m³. Eve displays this. */
 export declare const RADON_SHORT_UUID = "b42e01aa-ade7-11e4-89d3-123b93f75cba";
 export declare const RADON_SHORT = "Radon";
@@ -39,7 +39,8 @@ interface Spec {
     name: string;
     uuid: string;
     unit: string;
-    format: CharacteristicProps['format'];
+    /** The name of one of HAP's formats, looked up on the HAP object. */
+    format: keyof HAP['Formats'];
     minValue: number;
     maxValue: number;
     minStep: number;

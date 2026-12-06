@@ -43,8 +43,8 @@ function ensureCustom(service, hap, spec) {
         return;
     }
     service.addCharacteristic(new hap.Characteristic(spec.name, spec.uuid, {
-        format: spec.format,
-        perms: ["pr" /* Perms.PAIRED_READ */, "ev" /* Perms.NOTIFY */],
+        format: hap.Formats[spec.format],
+        perms: [hap.Perms.PAIRED_READ, hap.Perms.NOTIFY],
         unit: spec.unit,
         minValue: spec.minValue,
         maxValue: spec.maxValue,
@@ -52,23 +52,23 @@ function ensureCustom(service, hap, spec) {
     }));
 }
 exports.RADON_SHORT_SPEC = {
-    name: exports.RADON_SHORT, uuid: exports.RADON_SHORT_UUID, unit: 'Bq/m³', format: "uint16" /* Formats.UINT16 */, minValue: 0, maxValue: 20000, minStep: 1,
+    name: exports.RADON_SHORT, uuid: exports.RADON_SHORT_UUID, unit: 'Bq/m³', format: 'UINT16', minValue: 0, maxValue: 20000, minStep: 1,
 };
 exports.RADON_LONG_SPEC = {
-    name: exports.RADON_LONG, uuid: exports.RADON_LONG_UUID, unit: 'Bq/m³', format: "uint16" /* Formats.UINT16 */, minValue: 0, maxValue: 20000, minStep: 1,
+    name: exports.RADON_LONG, uuid: exports.RADON_LONG_UUID, unit: 'Bq/m³', format: 'UINT16', minValue: 0, maxValue: 20000, minStep: 1,
 };
 exports.PRESSURE_SPEC = {
-    name: exports.PRESSURE, uuid: exports.PRESSURE_UUID, unit: 'hPa', format: "uint16" /* Formats.UINT16 */, minValue: 500, maxValue: 1200, minStep: 1,
+    name: exports.PRESSURE, uuid: exports.PRESSURE_UUID, unit: 'hPa', format: 'UINT16', minValue: 500, maxValue: 1200, minStep: 1,
 };
 exports.VOC_PPB_SPEC = {
-    name: exports.VOC_PPB, uuid: exports.VOC_PPB_UUID, unit: 'ppb', format: "uint16" /* Formats.UINT16 */, minValue: 0, maxValue: 65535, minStep: 1,
+    name: exports.VOC_PPB, uuid: exports.VOC_PPB_UUID, unit: 'ppb', format: 'UINT16', minValue: 0, maxValue: 65535, minStep: 1,
 };
 exports.PM1_SPEC = {
-    name: exports.PM1, uuid: exports.PM1_UUID, unit: 'µg/m³', format: "float" /* Formats.FLOAT */, minValue: 0, maxValue: 1000, minStep: 0.1,
+    name: exports.PM1, uuid: exports.PM1_UUID, unit: 'µg/m³', format: 'FLOAT', minValue: 0, maxValue: 1000, minStep: 0.1,
 };
 exports.MOLD_SPEC = {
-    name: exports.MOLD, uuid: exports.MOLD_UUID, unit: '', format: "uint8" /* Formats.UINT8 */, minValue: 0, maxValue: 10, minStep: 1,
+    name: exports.MOLD, uuid: exports.MOLD_UUID, unit: '', format: 'UINT8', minValue: 0, maxValue: 10, minStep: 1,
 };
 exports.SOUND_SPEC = {
-    name: exports.SOUND, uuid: exports.SOUND_UUID, unit: 'dB', format: "float" /* Formats.FLOAT */, minValue: 0, maxValue: 120, minStep: 0.1,
+    name: exports.SOUND, uuid: exports.SOUND_UUID, unit: 'dB', format: 'FLOAT', minValue: 0, maxValue: 120, minStep: 0.1,
 };
