@@ -273,7 +273,7 @@ class AirthingsPlatform {
     }
     createAccessory(snapshot, uuid) {
         const name = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
-        return new this.api.platformAccessory(name, uuid, 10 /* this.api.hap.Categories.SENSOR */);
+        return new this.api.platformAccessory(name, uuid, this.api.hap.Categories.SENSOR);
     }
     adopt(accessory, snapshot) {
         const previous = (0, context_1.parseAccessoryContext)(accessory.context);
@@ -283,7 +283,7 @@ class AirthingsPlatform {
         if (accessory.displayName !== display) {
             accessory.updateDisplayName(display);
         }
-        accessory.category = 10 /* this.api.hap.Categories.SENSOR */;
+        accessory.category = this.api.hap.Categories.SENSOR;
         const existing = this.handlers.get(accessory.UUID);
         // A poll with no sample for this monitor says nothing new about it. The
         // last sample stays, and its own age decides whether the monitor is live.

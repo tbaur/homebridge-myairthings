@@ -14,7 +14,10 @@
  * for apps that show every characteristic.
  */
 
-import { Formats, Perms, type CharacteristicProps, type HAP, type Service } from 'homebridge'
+// Types only. A value imported from homebridge, such as one of HAP's enums,
+// would load homebridge at run time, and it is not a dependency of this plugin.
+// Values come from the HAP object that Homebridge passes in.
+import type { HAP, Service } from 'homebridge'
 
 /** Airthings GATT: radon one-day average, Bq/m³. Eve displays this. */
 export const RADON_SHORT_UUID = 'b42e01aa-ade7-11e4-89d3-123b93f75cba'
@@ -48,7 +51,8 @@ interface Spec {
   name: string
   uuid: string
   unit: string
-  format: CharacteristicProps['format']
+  /** The name of one of HAP's formats, looked up on the HAP object. */
+  format: keyof HAP['Formats']
   minValue: number
   maxValue: number
   minStep: number
@@ -59,8 +63,8 @@ export function ensureCustom(service: Service, hap: HAP, spec: Spec): void {
     return
   }
   service.addCharacteristic(new hap.Characteristic(spec.name, spec.uuid, {
-    format: spec.format,
-    perms: [Perms.PAIRED_READ, Perms.NOTIFY],
+    format: hap.Formats[spec.format],
+    perms: [hap.Perms.PAIRED_READ, hap.Perms.NOTIFY],
     unit: spec.unit,
     minValue: spec.minValue,
     maxValue: spec.maxValue,
@@ -69,23 +73,23 @@ export function ensureCustom(service: Service, hap: HAP, spec: Spec): void {
 }
 
 export const RADON_SHORT_SPEC: Spec = {
-  name: RADON_SHORT, uuid: RADON_SHORT_UUID, unit: 'Bq/m³', format: Formats.UINT16, minValue: 0, maxValue: 20000, minStep: 1,
+  name: RADON_SHORT, uuid: RADON_SHORT_UUID, unit: 'Bq/m³', format: 'UINT16', minValue: 0, maxValue: 20000, minStep: 1,
 }
 export const RADON_LONG_SPEC: Spec = {
-  name: RADON_LONG, uuid: RADON_LONG_UUID, unit: 'Bq/m³', format: Formats.UINT16, minValue: 0, maxValue: 20000, minStep: 1,
+  name: RADON_LONG, uuid: RADON_LONG_UUID, unit: 'Bq/m³', format: 'UINT16', minValue: 0, maxValue: 20000, minStep: 1,
 }
 export const PRESSURE_SPEC: Spec = {
-  name: PRESSURE, uuid: PRESSURE_UUID, unit: 'hPa', format: Formats.UINT16, minValue: 500, maxValue: 1200, minStep: 1,
+  name: PRESSURE, uuid: PRESSURE_UUID, unit: 'hPa', format: 'UINT16', minValue: 500, maxValue: 1200, minStep: 1,
 }
 export const VOC_PPB_SPEC: Spec = {
-  name: VOC_PPB, uuid: VOC_PPB_UUID, unit: 'ppb', format: Formats.UINT16, minValue: 0, maxValue: 65535, minStep: 1,
+  name: VOC_PPB, uuid: VOC_PPB_UUID, unit: 'ppb', format: 'UINT16', minValue: 0, maxValue: 65535, minStep: 1,
 }
 export const PM1_SPEC: Spec = {
-  name: PM1, uuid: PM1_UUID, unit: 'µg/m³', format: Formats.FLOAT, minValue: 0, maxValue: 1000, minStep: 0.1,
+  name: PM1, uuid: PM1_UUID, unit: 'µg/m³', format: 'FLOAT', minValue: 0, maxValue: 1000, minStep: 0.1,
 }
 export const MOLD_SPEC: Spec = {
-  name: MOLD, uuid: MOLD_UUID, unit: '', format: Formats.UINT8, minValue: 0, maxValue: 10, minStep: 1,
+  name: MOLD, uuid: MOLD_UUID, unit: '', format: 'UINT8', minValue: 0, maxValue: 10, minStep: 1,
 }
 export const SOUND_SPEC: Spec = {
-  name: SOUND, uuid: SOUND_UUID, unit: 'dB', format: Formats.FLOAT, minValue: 0, maxValue: 120, minStep: 0.1,
+  name: SOUND, uuid: SOUND_UUID, unit: 'dB', format: 'FLOAT', minValue: 0, maxValue: 120, minStep: 0.1,
 }

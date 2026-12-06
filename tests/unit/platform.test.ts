@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type * as Sqlite from 'node:sqlite'
 
-import { Accessory, Categories, Characteristic, Service, uuid } from '@homebridge/hap-nodejs'
+import { Accessory, Categories, Characteristic, Formats, Perms, Service, uuid } from '@homebridge/hap-nodejs'
 import type { API, HAP, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import type { JsonRequest } from '../../src/api/http'
@@ -81,7 +81,7 @@ describe('AirthingsPlatform', () => {
   function bridge(storagePath = '/tmp/airthings-test'): API & { emit(event: string): void } {
     const listeners = new Map<string, Array<() => void>>()
     return {
-      hap: { Service, Characteristic, Categories: { SENSOR: Categories.SENSOR }, uuid },
+      hap: { Service, Characteristic, Categories: { SENSOR: Categories.SENSOR }, Formats, Perms, uuid },
       platformAccessory: TestAccessory,
       user: { storagePath: () => storagePath },
       on: (event: string, listener: () => void) => {
@@ -274,7 +274,7 @@ describe('AirthingsPlatform', () => {
       thresholds: { radon: [{ to: 30, rating: 'good' }, { from: 30, rating: 'fair' }] },
     }
     const air = cached.addService(Service.AirQualitySensor)
-    ensureCustom(air, { Characteristic } as unknown as HAP, RADON_SHORT_SPEC)
+    ensureCustom(air, { Characteristic, Formats, Perms } as unknown as HAP, RADON_SHORT_SPEC)
     air.getCharacteristic(RADON_SHORT)?.updateValue(40)
     const platform = new AirthingsPlatform(log(), {
       platform: 'MyAirthings',
