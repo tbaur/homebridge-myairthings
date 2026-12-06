@@ -26,6 +26,7 @@ import {
 } from '../../src/airthings-signals'
 import { ensureCustom, PRESSURE, RADON_SHORT, RADON_SHORT_SPEC } from '../../src/devices/eve'
 import { AirthingsPlatform } from '../../src/platform'
+import { PagerDutySignals } from '../../src/pagerduty-signals'
 import { PLUGIN_NAME, STALE_AFTER_MS } from '../../src/settings'
 import { fakeClientId, fakeClientSecret } from '../helpers/secrets'
 
@@ -771,6 +772,38 @@ describe('AirthingsPlatform', () => {
           staleSignalName(PLUS),
           staleSignalName(RADON),
         ])
+      } finally {
+        rmSync(storagePath, { recursive: true, force: true })
+      }
+    })
+
+    it('resolves a stale row that a previous run left for a monitor no longer listed', async () => {
+      const storagePath = mkdtempSync(join(tmpdir(), 'airthings-signals-'))
+      const removed = '2960000099'
+      try {
+        const previousRun = new PagerDutySignals({ plugin: PLUGIN_NAME, storagePath, log: { warn: jest.fn() } })
+        previousRun.write(staleSignalName(removed), {
+          active: true,
+          severity: 'warning',
+          summary: staleSummary('Zone Three', removed),
+        })
+        previousRun.close()
+
+        const api = bridge(storagePath)
+        const platform = new AirthingsPlatform(log(), {
+          platform: 'MyAirthings',
+          name: 'MyAirthings',
+          clientId: fakeClientId(),
+          clientSecret: fakeClientSecret(),
+          pagerdutySignals: true,
+        }, api)
+        api.emit('didFinishLaunching')
+        await platform.settled()
+
+        const active = (serial: string) => readRows(storagePath).find((row) => row.signal === staleSignalName(serial))?.active
+        expect(active(removed)).toBe(0)
+        expect(active(PLUS)).toBe(0)
+        api.emit('shutdown')
       } finally {
         rmSync(storagePath, { recursive: true, force: true })
       }

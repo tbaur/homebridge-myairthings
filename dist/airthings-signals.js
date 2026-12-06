@@ -79,6 +79,16 @@ class AirthingsSignals {
                 this.summaries.delete(serial);
             }
         }
+        // The loop above only knows monitors seen since launch. A monitor removed
+        // while Homebridge was down left its row in the store, and clearExcept
+        // resolves it. An empty list is not taken as proof that every monitor is gone.
+        if (present.size > 0) {
+            this.writer.clearExcept([
+                exports.SIGNAL_AUTH_FAILED,
+                exports.SIGNAL_CLOUD_OFFLINE,
+                ...[...present].map((serial) => staleSignalName(serial)),
+            ]);
+        }
     }
     /** Turn a known monitor's stale signal on. Does nothing while the account itself is the page. */
     expire(serial) {
