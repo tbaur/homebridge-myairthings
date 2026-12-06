@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.2.0...v1.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* resolve a PagerDuty page for an Airthings monitor that was removed ([#38](https://github.com/tbaur/homebridge-myairthings/issues/38)) ([60e78fa](https://github.com/tbaur/homebridge-myairthings/commit/60e78fada47ade048d5d59c9efcb1535506fdbf2))
+
 ## [1.2.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.1.3...v1.2.0) (2026-12-01)
 
 
