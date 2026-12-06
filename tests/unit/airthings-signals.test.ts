@@ -24,10 +24,16 @@ interface WriteCall {
 
 class MemoryWriter implements SignalWriter {
   readonly writes: WriteCall[] = []
+  /** The names passed to each clearExcept call, sorted. */
+  readonly kept: string[][] = []
   closed = false
 
   write(signal: string, state: SignalState): void {
     this.writes.push({ signal, state: { ...state } })
+  }
+
+  clearExcept(signals: Iterable<string>): void {
+    this.kept.push([...signals].sort())
   }
 
   close(): void {
@@ -187,6 +193,36 @@ describe('AirthingsSignals', () => {
     signals.expire(zoneTwo.serialNumber)
 
     expect(last(writer, staleSignalName(zoneTwo.serialNumber))?.active).toBe(true)
+  })
+
+  it('names every signal it owns to clearExcept once the device list is fresh', () => {
+    const writer = new MemoryWriter()
+    const signals = new AirthingsSignals(writer)
+    signals.record({
+      authFailed: false,
+      cloudOffline: false,
+      deviceListFresh: true,
+      monitors: [zoneOne, zoneTwo],
+    })
+
+    // A monitor removed while Homebridge was down left its row in the store,
+    // and only clearExcept can resolve it.
+    expect(writer.kept).toEqual([[
+      'auth-failed',
+      'cloud-offline',
+      staleSignalName(zoneOne.serialNumber),
+      staleSignalName(zoneTwo.serialNumber),
+    ]])
+  })
+
+  it('does not call clearExcept for a list that is not fresh or is empty, or while the account is down', () => {
+    const writer = new MemoryWriter()
+    const signals = new AirthingsSignals(writer)
+    signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: false, monitors: [zoneOne] })
+    signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: true, monitors: [] })
+    signals.record({ authFailed: false, cloudOffline: true, deviceListFresh: true, monitors: [zoneOne] })
+
+    expect(writer.kept).toEqual([])
   })
 
   it('closes the writer', () => {

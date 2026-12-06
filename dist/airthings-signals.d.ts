@@ -20,6 +20,7 @@ export declare const AUTH_FAILED_SUMMARY = "Airthings rejected the API client. H
 export declare const CLOUD_OFFLINE_SUMMARY = "Homebridge has not reached Airthings. The monitors are showing their last readings.";
 export interface SignalWriter {
     write(signal: string, state: SignalState): void;
+    clearExcept(signals: Iterable<string>): void;
     close(): void;
 }
 export interface StaleMonitor {
