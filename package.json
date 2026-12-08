@@ -1,7 +1,7 @@
 {
   "name": "homebridge-myairthings",
   "displayName": "Homebridge My Airthings",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Homebridge platform for Airthings monitors: one air-quality accessory per device, HomeKit services for what Apple Home shows, and the rest of the readings for Eve",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.2.1...v1.3.0) (2026-12-08)
+
+
+### Features
+
+* log startup accessories and Platform ready ([#42](https://github.com/tbaur/homebridge-myairthings/issues/42)) ([2125310](https://github.com/tbaur/homebridge-myairthings/commit/21253102162ab460c40623e36b61df1b1eab0d60))
+
 ## [1.2.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.2.0...v1.2.1) (2026-12-06)
 
 
