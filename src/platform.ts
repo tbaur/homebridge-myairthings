@@ -31,7 +31,7 @@ import { isFresh } from './readings/sample'
 import { describeError } from './utils/errors'
 import { homeKitName, modelLabel } from './utils/names'
 import { forLog } from './utils/redact'
-import { startupLines } from './utils/startup-report'
+import { describeMonitor, versionLine } from './utils/startup-report'
 import { validateConfig } from './utils/validators'
 
 const running = new WeakSet<API>()
@@ -53,13 +53,15 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   private timer?: ReturnType<typeof setTimeout>
   private diagnosticsTimer?: ReturnType<typeof setInterval>
   private signals?: AirthingsSignals
-  private pagerDutyLogged = false
   /** The last completed poll was a rejected client. */
   private authFailed = false
   private cloudOffline = false
   private launched = false
   private stopped = false
-  private announced = false
+  /** A device list has been applied, so each accessory has had its startup line. */
+  private listed = false
+  /** `Platform ready` has been logged. */
+  private ready = false
   private cyclePromise: Promise<void> = Promise.resolve()
 
   constructor(log: Logging, platformConfig: PlatformConfig, api: API) {
@@ -74,6 +76,9 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     running.add(api)
     const result = validateConfig(platformConfig)
+    if (result.status === 'ok' && result.config !== undefined) {
+      this.log.info(`Initializing ${forLog(result.config.name)} platform`)
+    }
     for (const note of result.notes) {
       this.log.info(note)
     }
@@ -95,21 +100,23 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       api.on('didFinishLaunching', () => this.keepRestoredUnavailable())
       return
     }
-    this.config = result.config
-    if (result.config.pagerdutySignals) {
+    const config = result.config
+    this.config = config
+    if (config.pagerdutySignals) {
       this.signals = createAirthingsSignals({
         plugin: PLUGIN_NAME,
         storagePath: this.api.user.storagePath(),
         log: this.log,
       })
+      this.log.info(PAGERDUTY_STARTUP_LOG)
     }
     api.on('didFinishLaunching', () => {
       if (this.launched) {
         return
       }
       this.launched = true
+      this.log.info(versionLine(this.pluginVersion, config.refreshIntervalSec))
       this.attachRestored()
-      this.logPagerDuty()
       this.cyclePromise = this.cycle()
       this.startDiagnostics()
     })
@@ -132,6 +139,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
+    this.log.info(`Loading cached accessory: ${forLog(accessory.displayName)}`)
     this.restored.set(accessory.UUID, accessory)
   }
 
@@ -205,6 +213,9 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.log.error(`poll failed: ${describeError(error)}`)
       this.markStale('poll failed')
     }
+    // A first poll that got no device list still ends startup. The lines before
+    // this one say why, and the accessories are named when a later poll gets it.
+    this.markReady()
     this.schedule(waitMs)
   }
 
@@ -244,33 +255,50 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     })
   }
 
-  private logPagerDuty(): void {
-    if (this.signals === undefined || this.pagerDutyLogged) {
-      return
-    }
-    this.pagerDutyLogged = true
-    this.log.info(PAGERDUTY_STARTUP_LOG)
-  }
-
   private applyView(view: CloudView): void {
     const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor))
     const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]))
-    const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)))
-    const removed = view.deviceListFresh ? this.removeMissing(listed) : 0
+    if (view.deviceListFresh) {
+      this.removeMissing(new Set(view.listedSerials.map((serial) => this.uuid(serial))))
+    }
+    // The first device list names every accessory. After it, only a monitor
+    // that joins the account is named.
+    const first = !this.listed
+    this.listed = true
+    if (first && monitors.length === 0) {
+      this.log.info('No Airthings monitors to show in HomeKit')
+    }
     const created: PlatformAccessory[] = []
     for (const [uuid, snapshot] of wanted) {
       const existing = this.restored.get(uuid)
-      const accessory = existing ?? this.createAccessory(snapshot, uuid)
       if (existing === undefined) {
+        this.log.info(`Registering accessory ${describeMonitor(snapshot)}`)
+        const accessory = this.createAccessory(snapshot, uuid)
         created.push(accessory)
+        this.adopt(accessory, snapshot)
+        continue
       }
-      this.adopt(accessory, snapshot)
+      this.rename(existing, snapshot)
+      if (first) {
+        this.log.info(`Restored accessory ${describeMonitor(snapshot)}`)
+      }
+      this.adopt(existing, snapshot)
     }
     if (created.length > 0) {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, created)
     }
-    this.report(monitors, created.length, removed)
+    // Before the readings, so each monitor's first one, marked `(initial)`, follows it.
+    this.markReady()
     this.logReadings(monitors)
+  }
+
+  /** Once, when the first poll has finished. */
+  private markReady(): void {
+    if (this.ready || this.stopped) {
+      return
+    }
+    this.ready = true
+    this.log.info('Platform ready')
   }
 
   /**
@@ -294,14 +322,21 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     return new this.api.platformAccessory(name, uuid, this.api.hap.Categories.SENSOR)
   }
 
+  /**
+   * The Home app keeps a rename made there to itself, so the name published
+   * here is always the one from Airthings.
+   */
+  private rename(accessory: PlatformAccessory, snapshot: MonitorSnapshot): void {
+    const display = homeKitName(snapshot.name, snapshot.serialNumber)
+    if (accessory.displayName === display) {
+      return
+    }
+    this.log.info(`Renamed accessory "${forLog(accessory.displayName)}" → "${forLog(display)}"`)
+    accessory.updateDisplayName(display)
+  }
+
   private adopt(accessory: PlatformAccessory, snapshot: MonitorSnapshot): void {
     const previous = parseAccessoryContext(accessory.context)
-    // The Home app keeps a rename made there to itself, so the name published
-    // here is always the one from Airthings.
-    const display = homeKitName(snapshot.name, snapshot.serialNumber)
-    if (accessory.displayName !== display) {
-      accessory.updateDisplayName(display)
-    }
     accessory.category = this.api.hap.Categories.SENSOR
     const existing = this.handlers.get(accessory.UUID)
     // A poll with no sample for this monitor says nothing new about it. The
@@ -329,13 +364,13 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     this.handlers.set(accessory.UUID, handler)
   }
 
-  private removeMissing(keep: ReadonlySet<string>): number {
+  private removeMissing(keep: ReadonlySet<string>): void {
     const stale: PlatformAccessory[] = []
     for (const [uuid, accessory] of this.restored) {
       if (keep.has(uuid)) {
         continue
       }
-      this.log.info(`removing ${forLog(accessory.displayName)}`)
+      this.log.info(`Removing accessory "${forLog(accessory.displayName)}", no longer in the Airthings account`)
       const serialNumber = parseAccessoryContext(accessory.context)?.serialNumber
       if (serialNumber !== undefined) {
         this.reporter.forget(serialNumber)
@@ -347,25 +382,6 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     if (stale.length > 0) {
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale)
-    }
-    return stale.length
-  }
-
-  private report(monitors: readonly MonitorSnapshot[], created: number, removed: number): void {
-    if (this.announced && created === 0 && removed === 0) {
-      return
-    }
-    this.announced = true
-    const lines = startupLines({
-      version: this.pluginVersion,
-      name: this.config?.name ?? DEFAULT_NAME,
-      monitors,
-      refreshIntervalSec: this.config?.refreshIntervalSec ?? 0,
-      created,
-      removed,
-    })
-    for (const line of lines) {
-      this.log.info(line)
     }
   }
 

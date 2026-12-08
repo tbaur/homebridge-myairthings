@@ -158,6 +158,6 @@ describe('air quality with the Airthings app ranges', () => {
       now,
     }).lines
 
-    expect(lines).toEqual(['Zone One: Radon 160 Bq/m³, Air fair, sampled just now'])
+    expect(lines).toEqual(['Zone One: Radon 160 Bq/m³, Air fair, sampled just now (initial)'])
   })
 })

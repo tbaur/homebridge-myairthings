@@ -89,6 +89,32 @@ An accessory is removed only when a device list request succeeds and the monitor
 
 ## Logs
 
+Startup:
+
+```text
+[My Airthings] Initializing My Airthings platform
+[My Airthings] Loading cached accessory: Zone One
+[My Airthings] Loading cached accessory: Zone Two
+[My Airthings] homebridge-myairthings v1.3.0 → Airthings cloud, polling every 300s
+[My Airthings] Restored accessory "Zone One" (View Plus 0000000001)
+[My Airthings] Restored accessory "Zone Two" (View Plus 0000000002)
+[My Airthings] Registering accessory "Zone Three" (Wave Mini 0000000003)
+[My Airthings] Platform ready
+[My Airthings] Zone One: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago (initial)
+[My Airthings] Zone Two: Radon 12 Bq/m³, CO2 540 ppm, 21.4°C, 38%, Air good, Battery 92%, sampled 4 min ago (initial)
+[My Airthings] Zone Three: VOC 120 ppb, 19.8°C, 44%, Air good, Battery 63%, sampled 1 min ago (initial)
+```
+
+The version line is the one a bug report needs most. It is logged before the first poll, so it is there even when Airthings cannot be reached. With `pagerdutySignals` on, `homebridge-pagerduty support is enabled …` comes after the `Initializing` line and any notes about the configuration.
+
+`Restored` is an accessory taken over from the Homebridge cache, with its room and automations. `Registering` is a new one. The model and the serial number follow the name.
+
+`Platform ready` means the first poll has finished. Each monitor's first reading follows it, marked `(initial)`. If the first poll fails, its error comes before `Platform ready`, and the accessory lines and the `(initial)` lines appear when Airthings answers.
+
+After startup, a monitor that joins the account logs `Registering accessory`. A name changed in the Airthings app logs `Renamed accessory "Zone Two" → "Zone Five"`. A monitor that leaves the account logs `Removing accessory "Zone Three", no longer in the Airthings account`.
+
+Other lines:
+
 | Line | When |
 | --- | --- |
 | `Airthings is unreachable: …` | The first failed poll of an outage. Repeats are debug lines. |
@@ -96,7 +122,7 @@ An accessory is removed only when a device list request succeeds and the monitor
 | `Airthings rejected the client credentials` | Once, when Airthings starts rejecting the client. |
 | `Airthings rate limit reached. Retry in 60s` | The hourly request budget is spent. The plugin waits and continues. |
 | `<name> inactive: <reason>` | Once, when a monitor goes inactive. |
-| `<name>: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago` | The first sample after startup, then each time a reading moves more than a small step since the last line. A reading that moved shows both values, as in `CO2 612 → 845 ppm`. |
+| `<name>: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago` | The first sample after startup, marked `(initial)`, then each time a reading moves more than a small step since the last line. A reading that moved shows both values, as in `CO2 612 → 845 ppm`. |
 | `<name>: Air good → poor (radon 160 Bq/m³)` | The tile changed. The reading in brackets caused it. |
 | `<name>: CO2 at or above 1000 ppm (1040)` | CO₂ crossed `co2DetectedThreshold`, in either direction. |
 | `<name>: could not read the Airthings rating ranges: …` | The first failed read of a monitor's ranges. The tile keeps the last ranges, or the built-in bands. `… read again` follows when a read succeeds. |

@@ -41,13 +41,25 @@ const BASE: Partial<NormalizedReading> = {
 }
 
 describe('ReadingReporter', () => {
-  it('writes the full summary for the first sample', () => {
+  it('writes the full summary for the first sample, marked initial', () => {
     const result = new ReadingReporter().observe(input(BASE))
 
     expect(result.sample).toBe('new')
     expect(result.lines).toEqual([
-      'Zone One: Radon 45 Bq/m³, Radon long 38 Bq/m³, CO2 612 ppm, VOC 104 ppb, PM2.5 3 µg/m³, 20.9°C, 41%, 1003 hPa, Air good, Battery 87%, sampled 2 min ago',
+      'Zone One: Radon 45 Bq/m³, Radon long 38 Bq/m³, CO2 612 ppm, VOC 104 ppb, PM2.5 3 µg/m³, 20.9°C, 41%, 1003 hPa, Air good, Battery 87%, sampled 2 min ago (initial)',
     ])
+  })
+
+  it('marks only the first summary initial', () => {
+    const reporter = new ReadingReporter()
+    reporter.observe(input(BASE))
+
+    const changed = reporter.observe(input({ ...BASE, recordedAt: T0 + 5 * MINUTE, co2Ppm: 845 }))
+    reporter.observe(input(BASE, { now: T0 + 47 * MINUTE, reading: { active: true, recordedAt: T0 + 5 * MINUTE } }))
+    const resumed = reporter.observe(input({ ...BASE, recordedAt: T0 + 85 * MINUTE }))
+
+    expect(changed.lines[0]).toMatch(/sampled 2 min ago$/)
+    expect(resumed.lines[1]).toMatch(/sampled 2 min ago$/)
   })
 
   it('writes nothing when a poll returns the same sample again', () => {
@@ -231,7 +243,9 @@ describe('ReadingReporter', () => {
     reporter.observe(input(BASE))
     reporter.forget('SERIAL-0001')
 
-    expect(reporter.observe(input(BASE)).sample).toBe('new')
+    const again = reporter.observe(input(BASE))
+    expect(again.sample).toBe('new')
+    expect(again.lines[0]).toMatch(/\(initial\)$/)
   })
 
   it('ignores a sample with no timestamp', () => {
