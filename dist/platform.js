@@ -48,13 +48,15 @@ class AirthingsPlatform {
     timer;
     diagnosticsTimer;
     signals;
-    pagerDutyLogged = false;
     /** The last completed poll was a rejected client. */
     authFailed = false;
     cloudOffline = false;
     launched = false;
     stopped = false;
-    announced = false;
+    /** A device list has been applied, so each accessory has had its startup line. */
+    listed = false;
+    /** `Platform ready` has been logged. */
+    ready = false;
     cyclePromise = Promise.resolve();
     constructor(log, platformConfig, api) {
         this.log = log;
@@ -68,6 +70,9 @@ class AirthingsPlatform {
         }
         running.add(api);
         const result = (0, validators_1.validateConfig)(platformConfig);
+        if (result.status === 'ok' && result.config !== undefined) {
+            this.log.info(`Initializing ${(0, redact_1.forLog)(result.config.name)} platform`);
+        }
         for (const note of result.notes) {
             this.log.info(note);
         }
@@ -90,21 +95,23 @@ class AirthingsPlatform {
             api.on('didFinishLaunching', () => this.keepRestoredUnavailable());
             return;
         }
-        this.config = result.config;
-        if (result.config.pagerdutySignals) {
+        const config = result.config;
+        this.config = config;
+        if (config.pagerdutySignals) {
             this.signals = (0, airthings_signals_1.createAirthingsSignals)({
                 plugin: settings_1.PLUGIN_NAME,
                 storagePath: this.api.user.storagePath(),
                 log: this.log,
             });
+            this.log.info(airthings_signals_1.PAGERDUTY_STARTUP_LOG);
         }
         api.on('didFinishLaunching', () => {
             if (this.launched) {
                 return;
             }
             this.launched = true;
+            this.log.info((0, startup_report_1.versionLine)(this.pluginVersion, config.refreshIntervalSec));
             this.attachRestored();
-            this.logPagerDuty();
             this.cyclePromise = this.cycle();
             this.startDiagnostics();
         });
@@ -123,6 +130,7 @@ class AirthingsPlatform {
         return this.cyclePromise;
     }
     configureAccessory(accessory) {
+        this.log.info(`Loading cached accessory: ${(0, redact_1.forLog)(accessory.displayName)}`);
         this.restored.set(accessory.UUID, accessory);
     }
     /** Handlers for accessories Homebridge restored, so an outage can mark them inactive before the next good poll. */
@@ -194,6 +202,9 @@ class AirthingsPlatform {
             this.log.error(`poll failed: ${(0, errors_1.describeError)(error)}`);
             this.markStale('poll failed');
         }
+        // A first poll that got no device list still ends startup. The lines before
+        // this one say why, and the accessories are named when a later poll gets it.
+        this.markReady();
         this.schedule(waitMs);
     }
     applyOutcome(outcome) {
@@ -230,32 +241,49 @@ class AirthingsPlatform {
             deviceListFresh: outcome.view?.deviceListFresh ?? false,
         });
     }
-    logPagerDuty() {
-        if (this.signals === undefined || this.pagerDutyLogged) {
-            return;
-        }
-        this.pagerDutyLogged = true;
-        this.log.info(airthings_signals_1.PAGERDUTY_STARTUP_LOG);
-    }
     applyView(view) {
         const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor));
         const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]));
-        const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)));
-        const removed = view.deviceListFresh ? this.removeMissing(listed) : 0;
+        if (view.deviceListFresh) {
+            this.removeMissing(new Set(view.listedSerials.map((serial) => this.uuid(serial))));
+        }
+        // The first device list names every accessory. After it, only a monitor
+        // that joins the account is named.
+        const first = !this.listed;
+        this.listed = true;
+        if (first && monitors.length === 0) {
+            this.log.info('No Airthings monitors to show in HomeKit');
+        }
         const created = [];
         for (const [uuid, snapshot] of wanted) {
             const existing = this.restored.get(uuid);
-            const accessory = existing ?? this.createAccessory(snapshot, uuid);
             if (existing === undefined) {
+                this.log.info(`Registering accessory ${(0, startup_report_1.describeMonitor)(snapshot)}`);
+                const accessory = this.createAccessory(snapshot, uuid);
                 created.push(accessory);
+                this.adopt(accessory, snapshot);
+                continue;
             }
-            this.adopt(accessory, snapshot);
+            this.rename(existing, snapshot);
+            if (first) {
+                this.log.info(`Restored accessory ${(0, startup_report_1.describeMonitor)(snapshot)}`);
+            }
+            this.adopt(existing, snapshot);
         }
         if (created.length > 0) {
             this.api.registerPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, created);
         }
-        this.report(monitors, created.length, removed);
+        // Before the readings, so each monitor's first one, marked `(initial)`, follows it.
+        this.markReady();
         this.logReadings(monitors);
+    }
+    /** Once, when the first poll has finished. */
+    markReady() {
+        if (this.ready || this.stopped) {
+            return;
+        }
+        this.ready = true;
+        this.log.info('Platform ready');
     }
     /**
      * Until this run has read a monitor's ranges, the ones cached on its
@@ -275,14 +303,20 @@ class AirthingsPlatform {
         const name = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
         return new this.api.platformAccessory(name, uuid, this.api.hap.Categories.SENSOR);
     }
+    /**
+     * The Home app keeps a rename made there to itself, so the name published
+     * here is always the one from Airthings.
+     */
+    rename(accessory, snapshot) {
+        const display = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
+        if (accessory.displayName === display) {
+            return;
+        }
+        this.log.info(`Renamed accessory "${(0, redact_1.forLog)(accessory.displayName)}" → "${(0, redact_1.forLog)(display)}"`);
+        accessory.updateDisplayName(display);
+    }
     adopt(accessory, snapshot) {
         const previous = (0, context_1.parseAccessoryContext)(accessory.context);
-        // The Home app keeps a rename made there to itself, so the name published
-        // here is always the one from Airthings.
-        const display = (0, names_1.homeKitName)(snapshot.name, snapshot.serialNumber);
-        if (accessory.displayName !== display) {
-            accessory.updateDisplayName(display);
-        }
         accessory.category = this.api.hap.Categories.SENSOR;
         const existing = this.handlers.get(accessory.UUID);
         // A poll with no sample for this monitor says nothing new about it. The
@@ -315,7 +349,7 @@ class AirthingsPlatform {
             if (keep.has(uuid)) {
                 continue;
             }
-            this.log.info(`removing ${(0, redact_1.forLog)(accessory.displayName)}`);
+            this.log.info(`Removing accessory "${(0, redact_1.forLog)(accessory.displayName)}", no longer in the Airthings account`);
             const serialNumber = (0, context_1.parseAccessoryContext)(accessory.context)?.serialNumber;
             if (serialNumber !== undefined) {
                 this.reporter.forget(serialNumber);
@@ -327,24 +361,6 @@ class AirthingsPlatform {
         }
         if (stale.length > 0) {
             this.api.unregisterPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, stale);
-        }
-        return stale.length;
-    }
-    report(monitors, created, removed) {
-        if (this.announced && created === 0 && removed === 0) {
-            return;
-        }
-        this.announced = true;
-        const lines = (0, startup_report_1.startupLines)({
-            version: this.pluginVersion,
-            name: this.config?.name ?? settings_1.DEFAULT_NAME,
-            monitors,
-            refreshIntervalSec: this.config?.refreshIntervalSec ?? 0,
-            created,
-            removed,
-        });
-        for (const line of lines) {
-            this.log.info(line);
         }
     }
     /** A line per monitor when its sample is new or something about it changed, then one debug line for the poll. */

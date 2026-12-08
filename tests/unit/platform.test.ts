@@ -27,7 +27,7 @@ import {
 import { ensureCustom, PRESSURE, RADON_SHORT, RADON_SHORT_SPEC } from '../../src/devices/eve'
 import { AirthingsPlatform } from '../../src/platform'
 import { PagerDutySignals } from '../../src/pagerduty-signals'
-import { PLUGIN_NAME, STALE_AFTER_MS } from '../../src/settings'
+import { PLUGIN_NAME, readPluginVersion, STALE_AFTER_MS, UUID_PREFIX } from '../../src/settings'
 import { fakeClientId, fakeClientSecret } from '../helpers/secrets'
 
 jest.mock('../../src/api/http', () => {
@@ -209,9 +209,9 @@ describe('AirthingsPlatform', () => {
     expect(temperature?.testCharacteristic(RADON_SHORT)).toBe(false)
     expect(plus.getService(Service.Battery)?.getCharacteristic(Characteristic.StatusLowBattery).value)
       .toBe(Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW)
-    expect(lines.some((line) => line.includes('View Plus'))).toBe(true)
+    expect(lines).toContain(`info Registering accessory "Zone One" (View Plus ${PLUS})`)
     expect(lines).toContain(
-      'info Zone One: Radon 40 Bq/m³, CO2 1500 ppm, VOC 100 ppb, PM2.5 3 µg/m³, PM1 1 µg/m³, 21.0°C, 40%, 1013 hPa, Air good, Battery 9%, sampled just now',
+      'info Zone One: Radon 40 Bq/m³, CO2 1500 ppm, VOC 100 ppb, PM2.5 3 µg/m³, PM1 1 µg/m³, 21.0°C, 40%, 1013 hPa, Air good, Battery 9%, sampled just now (initial)',
     )
     expect(lines).toContain('info Zone One: CO2 at or above 1000 ppm (1500)')
     expect(lines).toContain('info Zone One: battery low (9%)')
@@ -235,8 +235,148 @@ describe('AirthingsPlatform', () => {
     expect(model('Zone One')).toBe('View Plus')
     expect(model('Zone Two')).toBe('Corentium Home 2')
     expect(registered.find((accessory) => accessory.displayName === 'Zone Two')?.context.productName).toBe('Corentium Home 2')
-    expect(lines).toContainEqual(expect.stringContaining('Corentium Home 2'))
+    expect(lines).toContain(`info Registering accessory "Zone Two" (Corentium Home 2 ${RADON})`)
     expect(lines.some((line) => line.includes('Raven Radon'))).toBe(false)
+  })
+
+  it('logs startup in the order Homebridge users read it', async () => {
+    const api = bridge()
+    const cached = new TestAccessory('Zone One', uuid.generate(`${UUID_PREFIX}${PLUS}`))
+    cached.context = {
+      serialNumber: PLUS,
+      deviceType: 'VIEW_PLUS',
+      sensors: ['radonShortTermAvg'],
+      reportsBattery: false,
+      recordedAt: Date.now(),
+    }
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'My Airthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    platform.configureAccessory(cached as unknown as PlatformAccessory)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+
+    // Without the alert lines that follow a monitor's first reading.
+    const startup = lines.filter((line) => line.startsWith('info ') && !/: (CO2 at or above|battery low)/.test(line))
+    expect(startup).toEqual([
+      'info Initializing My Airthings platform',
+      'info Loading cached accessory: Zone One',
+      `info homebridge-myairthings v${readPluginVersion()} → Airthings cloud, polling every 300s`,
+      `info Restored accessory "Zone One" (View Plus ${PLUS})`,
+      `info Registering accessory "Zone Two" (View Radon ${RADON})`,
+      'info Platform ready',
+      expect.stringMatching(/^info Zone One: Radon 40 Bq\/m³, .*, sampled just now \(initial\)$/),
+      expect.stringMatching(/^info Zone Two: Radon 40 Bq\/m³, .*, sampled just now \(initial\)$/),
+    ])
+    expect(registered).toEqual([expect.objectContaining({ displayName: 'Zone Two' })])
+    api.emit('shutdown')
+  })
+
+  it('names only what changed when a later device list adds, renames or drops a monitor', async () => {
+    jest.useFakeTimers()
+    try {
+      const api = bridge()
+      const platform = new AirthingsPlatform(log(), {
+        platform: 'MyAirthings',
+        name: 'MyAirthings',
+        clientId: fakeClientId(),
+        clientSecret: fakeClientSecret(),
+      }, api)
+      api.emit('didFinishLaunching')
+      await platform.settled()
+      lines.splice(0)
+
+      devices.splice(0, devices.length,
+        { ...devices[0] as Record<string, unknown>, name: 'Zone Three' },
+        { serialNumber: 'SERIAL0003', name: 'Zone Four', type: 'WAVE_MINI', sensors: ['temp', 'humidity', 'voc'] })
+      // The device list is read again on the seventh poll. Serials are logged lowercase, as they are kept.
+      await jest.advanceTimersByTimeAsync(300_000 * 6)
+      await platform.settled()
+
+      const accessoryLines = lines.filter((line) => /accessory|Platform ready/.test(line))
+      expect(accessoryLines).toEqual([
+        'info Removing accessory "Zone Two", no longer in the Airthings account',
+        'info Renamed accessory "Zone One" → "Zone Three"',
+        'info Registering accessory "Zone Four" (Wave Mini serial0003)',
+      ])
+      expect(registered.find((accessory) => accessory.displayName === 'Zone Three')).toBeDefined()
+      expect(removed.map((accessory) => accessory.displayName)).toEqual(['Zone Two'])
+      api.emit('shutdown')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('ends startup after a first poll that fails, and names the accessories when Airthings answers', async () => {
+    jest.useFakeTimers()
+    try {
+      const current = transport.getMockImplementation()
+      let failing = true
+      transport.mockImplementation(async (request) => (
+        failing ? { status: 500, body: '', headers: {} } : current?.(request) ?? { status: 500, body: '', headers: {} }
+      ))
+      const api = bridge()
+      const platform = new AirthingsPlatform(log(), {
+        platform: 'MyAirthings',
+        name: 'MyAirthings',
+        clientId: fakeClientId(),
+        clientSecret: fakeClientSecret(),
+      }, api)
+      api.emit('didFinishLaunching')
+      await platform.settled()
+
+      const unreachable = lines.findIndex((line) => line.startsWith('warn Airthings is unreachable'))
+      expect(unreachable).toBeGreaterThan(0)
+      expect(lines[unreachable + 1]).toBe('info Platform ready')
+
+      failing = false
+      lines.splice(0)
+      await jest.advanceTimersByTimeAsync(300_000)
+      await platform.settled()
+      expect(lines.filter((line) => /accessory|Platform ready|\(initial\)/.test(line))).toEqual([
+        `info Registering accessory "Zone One" (View Plus ${PLUS})`,
+        `info Registering accessory "Zone Two" (View Radon ${RADON})`,
+        expect.stringMatching(/^info Zone One: .*\(initial\)$/),
+        expect.stringMatching(/^info Zone Two: .*\(initial\)$/),
+      ])
+      api.emit('shutdown')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('logs no monitors, and is not ready when shut down during the first poll', async () => {
+    devices.splice(0)
+    const api = bridge()
+    const platform = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, api)
+    api.emit('didFinishLaunching')
+    await platform.settled()
+    expect(lines.filter((line) => line.startsWith('info ')).slice(-2)).toEqual([
+      'info No Airthings monitors to show in HomeKit',
+      'info Platform ready',
+    ])
+    api.emit('shutdown')
+
+    const later = bridge()
+    lines.splice(0)
+    const stopped = new AirthingsPlatform(log(), {
+      platform: 'MyAirthings',
+      name: 'MyAirthings',
+      clientId: fakeClientId(),
+      clientSecret: fakeClientSecret(),
+    }, later)
+    later.emit('didFinishLaunching')
+    later.emit('shutdown')
+    await stopped.settled()
+    expect(lines.some((line) => line.includes('Platform ready'))).toBe(false)
   })
 
   it('rates the tile with the ranges from the Airthings app and keeps them on the accessory', async () => {
@@ -657,6 +797,7 @@ describe('AirthingsPlatform', () => {
     bad.emit('didFinishLaunching')
     expect(lines.some((line) => line.includes('name must be a string'))).toBe(true)
     expect(lines.some((line) => line.includes('platform disabled'))).toBe(true)
+    expect(lines.some((line) => /Initializing|Platform ready|homebridge-myairthings v/.test(line))).toBe(false)
   })
 
   it('does not log or create a signal store when the setting is off', async () => {
@@ -710,8 +851,8 @@ describe('AirthingsPlatform', () => {
         clientSecret: fakeClientSecret(),
         pagerdutySignals: true,
       }, api)
+      expect(lines).toEqual(['info Initializing MyAirthings platform', `info ${PAGERDUTY_STARTUP_LOG}`])
       api.emit('didFinishLaunching')
-      expect(lines[0]).toBe(`info ${PAGERDUTY_STARTUP_LOG}`)
       await platform.settled()
       expect(existsSync(join(storagePath, 'homebridge-pagerduty'))).toBe(false)
       api.emit('shutdown')

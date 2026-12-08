@@ -31,13 +31,15 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
     private timer?;
     private diagnosticsTimer?;
     private signals?;
-    private pagerDutyLogged;
     /** The last completed poll was a rejected client. */
     private authFailed;
     private cloudOffline;
     private launched;
     private stopped;
-    private announced;
+    /** A device list has been applied, so each accessory has had its startup line. */
+    private listed;
+    /** `Platform ready` has been logged. */
+    private ready;
     private cyclePromise;
     constructor(log: Logging, platformConfig: PlatformConfig, api: API);
     get hap(): API['hap'];
@@ -51,8 +53,9 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
     private cycle;
     private applyOutcome;
     private noteSignals;
-    private logPagerDuty;
     private applyView;
+    /** Once, when the first poll has finished. */
+    private markReady;
     /**
      * Until this run has read a monitor's ranges, the ones cached on its
      * accessory rate the tile, so a restart or a failed read does not flip it.
@@ -60,9 +63,13 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
     private withCachedThresholds;
     private uuidDisplayName;
     private createAccessory;
+    /**
+     * The Home app keeps a rename made there to itself, so the name published
+     * here is always the one from Airthings.
+     */
+    private rename;
     private adopt;
     private removeMissing;
-    private report;
     /** A line per monitor when its sample is new or something about it changed, then one debug line for the poll. */
     private logReadings;
     private keepRestoredUnavailable;

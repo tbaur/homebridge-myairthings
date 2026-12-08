@@ -10,7 +10,7 @@ import { parseAccessoryContext } from '../../../src/utils/context'
 import { AuthError, describeError, RateLimitedError } from '../../../src/utils/errors'
 import { homeKitName, modelLabel } from '../../../src/utils/names'
 import { forLog, redactSecrets } from '../../../src/utils/redact'
-import { startupLines } from '../../../src/utils/startup-report'
+import { describeMonitor, versionLine } from '../../../src/utils/startup-report'
 import { validateConfig } from '../../../src/utils/validators'
 
 describe('redaction and errors', () => {
@@ -166,31 +166,22 @@ describe('config', () => {
 })
 
 describe('startup and diagnostics', () => {
-  it('summarises the monitors and counts polls', () => {
-    const lines = startupLines({
-      version: '0.1.0',
-      name: 'My Airthings',
-      refreshIntervalSec: 300,
-      created: 1,
-      removed: 0,
-      monitors: [{
-        accountId: '00000000-0000-0000-0000-000000000001',
-        serialNumber: '2960000001',
-        name: 'Zone One',
-        type: 'VIEW_PLUS',
-        sensors: [],
-        samplePresent: true,
-        reading: { active: true },
-      }],
-    })
-    expect(lines[0]).toBe('My Airthings 0.1.0')
-    expect(startupLines({ version: '0.1.0', name: 'Zone\nOne', refreshIntervalSec: 300, created: 0, removed: 0, monitors: [] })[0])
-      .toBe('Zone\uFFFDOne 0.1.0')
-    expect(lines.some((line: string) => line.includes('View Plus'))).toBe(true)
-    const removed = startupLines({
-      version: '0.1.0', name: 'My Airthings', refreshIntervalSec: 300, created: 0, removed: 2, monitors: [],
-    })
-    expect(removed.some((line: string) => line.includes('removed 2'))).toBe(true)
+  it('names the build and each monitor, and counts polls', () => {
+    expect(versionLine('0.1.0', 300)).toBe('homebridge-myairthings v0.1.0 \u2192 Airthings cloud, polling every 300s')
+    const monitor = {
+      accountId: '00000000-0000-0000-0000-000000000001',
+      serialNumber: 'SERIAL-0001',
+      name: 'Zone One',
+      type: 'VIEW_PLUS',
+      sensors: [],
+      samplePresent: true,
+      reading: { active: true },
+    }
+    expect(describeMonitor(monitor)).toBe('"Zone One" (View Plus SERIAL-0001)')
+    expect(describeMonitor({ ...monitor, productName: 'Corentium Home 2' })).toBe('"Zone One" (Corentium Home 2 SERIAL-0001)')
+    // The name is the one HomeKit shows, so a character HomeKit rejects is gone.
+    expect(describeMonitor({ ...monitor, name: 'Zone\nOne' })).toBe('"Zone One" (View Plus SERIAL-0001)')
+    expect(describeMonitor({ ...monitor, serialNumber: 'SERIAL\n0001' })).toBe('"Zone One" (View Plus SERIAL\uFFFD0001)')
     expect(homeKitName('x'.repeat(80), 'fallback').length).toBe(64)
 
     const diagnostics = new DiagnosticsCollector()

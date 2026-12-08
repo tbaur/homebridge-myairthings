@@ -6,7 +6,7 @@
  *
  * @fileoverview The log lines a poll writes about each monitor.
  *
- * A monitor gets a summary line for its first sample and for each new sample
+ * A monitor gets a summary line for its first sample, marked `(initial)`, and for each new sample
  * where a reading moved at least its step (0.5 °C, 50 ppm CO₂, and so on) from
  * the value last logged, and a short line when the air
  * quality level or the CO₂ alert changes, when the battery falls another five
