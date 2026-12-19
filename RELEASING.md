@@ -10,7 +10,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 4. **release-please opens a Release PR** titled `chore(main): release X.Y.Z`. Several merged PRs are batched into one.
 5. **Read its diff.** It must change exactly four files. See [Read the Release PR diff](#read-the-release-pr-diff).
 6. **Approve its checks.** They are held and will not run on their own. See [Approve the Release PR checks](#approve-the-release-pr-checks).
-7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs its `publish` job, which builds, lints, tests, and publishes to npm with provenance.
+7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs its `publish` job, which audits runtime dependencies, builds, lints, tests, and publishes to npm with provenance.
 8. **Confirm it landed:** `npm view homebridge-myairthings version`. The registry can lag a few minutes behind a successful publish.
 
 ## Before a release
@@ -58,7 +58,7 @@ Dependabot titles runtime bumps `fix:` and development bumps `chore:` (see `.git
 
 - **Publishing** uses npm Trusted Publishing (OIDC), so there is no `NPM_TOKEN`. Link the package on npmjs.com to this repo's `release.yml`, under Settings → Trusted Publisher: user `tbaur`, repository `homebridge-myairthings`, workflow `release.yml`, no environment. This is not reconfigured per release.
 - **Actions may create pull requests** (Settings → Actions → General → Workflow permissions). Without it, release-please writes the branch but cannot open the PR.
-- **Protect `main`:** a PR is required (0 approvals), force-pushes and deletions are blocked, and no status check is a hard gate. Tests run on the PR. OSV-Scanner runs on the PR and on every push to `main`, so a fixed alert closes on merge. Release also starts on a push to `main`. The `publish` job re-runs build, lint and test before `npm publish`, so nothing ships untested.
+- **`main` is protected** by the repository ruleset `main` (Settings → Rules → Rulesets): a PR is required (0 approvals) and merged by squash, force-pushes and deletions are blocked, and seven checks from GitHub Actions must pass before a PR can merge: `test (22.x)`, `test (22.13.0)`, `test (24.x)`, `test (26.x)`, `security`, `secrets` and `scan-pr / osv-scan`. The branch does not have to be up to date with `main` first. Nobody is on the bypass list, so a red check cannot be merged past, by the maintainer either. Renaming one of those jobs means updating the ruleset in the same change, or every PR waits on a check that never reports. A Release PR's checks are held until someone approves them, so it cannot merge before they pass. OSV-Scanner also runs on every push to `main`, so a fixed alert closes on merge. Release also starts on a push to `main`. The `publish` job re-runs the runtime audit, build, lint and test before `npm publish`, so nothing ships untested.
 
 Required checks on the Release PR are possible, because its runs do execute once approved. They would make approval mandatory. Removing the approval step needs a GitHub App or a PAT.
 
