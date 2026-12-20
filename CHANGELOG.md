@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.0...v1.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* keep lint and test tools away from the published package ([9534b2c](https://github.com/tbaur/homebridge-myairthings/commit/9534b2cde7aa283f7d6f016e95589ba876ac7003))
+
 ## [1.3.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.2.1...v1.3.0) (2026-12-08)
 
 
