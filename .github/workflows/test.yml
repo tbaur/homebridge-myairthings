@@ -42,8 +42,8 @@ jobs:
         git diff --exit-code -- dist
     - name: Run linter
       run: npm run lint
-    - name: Type-check tests against production settings
-      run: npx tsc --noEmit -p tsconfig.test.json
+    - name: Typecheck
+      run: npm run typecheck
     - name: Run tests
       run: npm test
       env:
