@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.3...v1.4.0) (2026-12-29)
+
+
+### Features
+
+* match the air quality tile to the color of the Airthings monitor ([#61](https://github.com/tbaur/homebridge-myairthings/issues/61)) ([ef4bbd8](https://github.com/tbaur/homebridge-myairthings/commit/ef4bbd8d8bc0e40d316ee91bfc558f90540e06cb))
+
+
+### Bug Fixes
+
+* do not show a stopped sensor's last value as current ([ef4bbd8](https://github.com/tbaur/homebridge-myairthings/commit/ef4bbd8d8bc0e40d316ee91bfc558f90540e06cb))
+
 ## [1.3.3](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.2...v1.3.3) (2026-12-29)
 
 
