@@ -7,7 +7,7 @@
  * @fileoverview What is stored on a cached accessory. The serial number is the identity.
  */
 import type { PlatformAccessory } from 'homebridge';
-import type { AccessoryContext, MonitorSnapshot } from '../types';
+import type { AccessoryContext, MonitorSnapshot, ReadingTimes } from '../types';
 /** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
 export declare function parseAccessoryContext(value: unknown): AccessoryContext | undefined;
-export declare function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnapshot, reportsBattery: boolean): void;
+export declare function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnapshot, reportsBattery: boolean, times: ReadingTimes): void;

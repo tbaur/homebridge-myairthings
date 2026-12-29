@@ -215,11 +215,31 @@ describe('AirthingsSignals', () => {
     ]])
   })
 
-  it('does not call clearExcept for a list that is not fresh or is empty, or while the account is down', () => {
+  it('neither opens nor closes the page of a monitor that the list left out', () => {
+    const writer = new MemoryWriter()
+    const signals = new AirthingsSignals(writer)
+    signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: true, monitors: [zoneOne, zoneTwo] })
+    const before = writer.writes.length
+
+    signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: true, monitors: [zoneOne], unlisted: [zoneTwo.serialNumber] })
+    signals.expire(zoneTwo.serialNumber)
+
+    const signal = staleSignalName(zoneTwo.serialNumber)
+    expect(writer.writes.slice(before).filter((call) => call.signal === signal)).toEqual([])
+    expect(writer.kept.at(-1)).toContain(signal)
+  })
+
+  it('closes every monitor page when no monitor has an accessory any more', () => {
+    const writer = new MemoryWriter()
+    new AirthingsSignals(writer).record({ authFailed: false, cloudOffline: false, deviceListFresh: true, monitors: [] })
+
+    expect(writer.kept).toEqual([['auth-failed', 'cloud-offline']])
+  })
+
+  it('does not call clearExcept for a list that is not fresh, or while the account is down', () => {
     const writer = new MemoryWriter()
     const signals = new AirthingsSignals(writer)
     signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: false, monitors: [zoneOne] })
-    signals.record({ authFailed: false, cloudOffline: false, deviceListFresh: true, monitors: [] })
     signals.record({ authFailed: false, cloudOffline: true, deviceListFresh: true, monitors: [zoneOne] })
 
     expect(writer.kept).toEqual([])

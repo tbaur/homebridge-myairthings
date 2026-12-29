@@ -23,6 +23,12 @@ export interface AccountRow {
   id: string
 }
 
+export interface ParsedAccountList {
+  accounts: AccountRow[]
+  /** How many accounts had no usable id. Their monitors are in no device list. */
+  rejected: number
+}
+
 export interface DeviceRow {
   serialNumber: string
   /** The serial as sent, for a URL. `serialNumber` is lowercase. */
@@ -35,8 +41,15 @@ export interface DeviceRow {
   sensors?: string[]
 }
 
+/** Stands in for the serial of a device record that could not be read. */
+export const UNREADABLE_DEVICE = '(unreadable)'
+
+/** Stands in for the serial of a device record that had none. */
+export const MISSING_SERIAL = '(missing serial)'
+
 export interface ParsedDeviceList {
   devices: DeviceRow[]
+  /** The serial of each device that was skipped, or one of the two stand-ins above. */
   rejected: string[]
   received: number
 }
@@ -57,19 +70,20 @@ export function parseToken(body: string): AccessToken {
   return { token, type, expiresInSec: expires }
 }
 
-export function parseAccounts(body: string): AccountRow[] {
+export function parseAccounts(body: string): ParsedAccountList {
   const record = object(body, 'account list')
   const accounts = record.accounts
   if (!Array.isArray(accounts)) {
     throw new ProtocolError('Airthings returned an account list this plugin could not use')
   }
-  return accounts.flatMap((entry) => {
+  const parsed = accounts.flatMap((entry): AccountRow[] => {
     if (!isRecord(entry)) {
       return []
     }
     const id = text(entry, 'id')
     return id === undefined ? [] : [{ id }]
   })
+  return { accounts: parsed, rejected: accounts.length - parsed.length }
 }
 
 export function parseDevices(body: string): ParsedDeviceList {
@@ -82,12 +96,12 @@ export function parseDevices(body: string): ParsedDeviceList {
   const rejected: string[] = []
   for (const entry of devices) {
     if (!isRecord(entry)) {
-      rejected.push('(unreadable)')
+      rejected.push(UNREADABLE_DEVICE)
       continue
     }
     const serialNumber = text(entry, 'serialNumber')
     if (serialNumber === undefined || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
-      rejected.push(serialNumber ?? '(missing serial)')
+      rejected.push(serialNumber ?? MISSING_SERIAL)
       continue
     }
     const sensors = Array.isArray(entry.sensors)

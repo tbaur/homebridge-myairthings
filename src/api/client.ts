@@ -13,7 +13,15 @@
 import type { HttpResponse, JsonRequest } from './http'
 import { requestJson } from './http'
 import { rateLimitWaitMs } from './rate-limit'
-import { parseAccounts, parseDevices, parseSensors, parseThresholds, parseToken } from './parse'
+import {
+  MISSING_SERIAL,
+  parseAccounts,
+  parseDevices,
+  parseSensors,
+  parseThresholds,
+  parseToken,
+  UNREADABLE_DEVICE,
+} from './parse'
 import { accountsUrl, devicesUrl, sensorsUrl, thresholdsUrl } from './urls'
 import { normalizeSample, parseRecordedAt } from '../readings/sample'
 import {
@@ -45,6 +53,10 @@ export interface CloudClient {
   blockedForMs(now: number): number
   rateBudget?(): RateBudget | undefined
   listDevices(): Promise<ListedDevice[]>
+  /** False when the last device list had an account or a device that could not be identified. */
+  deviceListComplete?(): boolean
+  /** The accounts that the last device list had no monitor for. */
+  emptyAccounts?(): readonly string[]
   listSamples(accountIds: readonly string[]): Promise<SampleBatch>
   /** One monitor's rating ranges. `serialNumber` is the serial as Airthings sent it. */
   listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>
@@ -72,6 +84,8 @@ export class AirthingsClient implements CloudClient {
   private token?: Token
   private notBefore = 0
   private budget?: RateBudget
+  private listComplete = false
+  private accountsWithoutDevices: readonly string[] = []
   private abortController = new AbortController()
 
   constructor(private readonly options: ClientOptions) {
@@ -87,25 +101,44 @@ export class AirthingsClient implements CloudClient {
     return this.budget
   }
 
+  deviceListComplete(): boolean {
+    return this.listComplete
+  }
+
+  emptyAccounts(): readonly string[] {
+    return this.accountsWithoutDevices
+  }
+
   abort(): void {
     this.abortController.abort()
     this.abortController = new AbortController()
   }
 
   async listDevices(): Promise<ListedDevice[]> {
-    const accounts = parseAccounts((await this.authorized(accountsUrl(), 'account list')).body)
+    const { accounts, rejected } = parseAccounts((await this.authorized(accountsUrl(), 'account list')).body)
     if (accounts.length === 0) {
       // No account id was read, so this is not an empty home. Cached monitors stay.
       this.options.log?.info('Airthings returned no accounts')
       throw new NoAccountsError()
     }
+    if (rejected > 0) {
+      this.options.log?.warn(`${rejected} Airthings account(s) skipped; no usable id`)
+    }
+    let complete = rejected === 0
     const devices: ListedDevice[] = []
+    const empty: string[] = []
     let received = 0
     for (const account of accounts) {
       const parsed = parseDevices((await this.authorized(devicesUrl(account.id), 'device list')).body)
       received += parsed.received
+      if (parsed.received === 0) {
+        empty.push(account.id)
+      }
       for (const serial of parsed.rejected) {
         this.options.log?.warn(rejectedDeviceLine(serial))
+        // A record without its serial can be any monitor. One with a serial
+        // this plugin does not use is not one that it has an accessory for.
+        complete &&= serial !== UNREADABLE_DEVICE && serial !== MISSING_SERIAL
       }
       for (const row of parsed.devices) {
         devices.push({
@@ -123,6 +156,8 @@ export class AirthingsClient implements CloudClient {
     if (received > 0 && devices.length === 0) {
       throw new Error('Airthings device list could not be used')
     }
+    this.listComplete = complete
+    this.accountsWithoutDevices = empty
     return devices
   }
 
@@ -308,10 +343,10 @@ function unique(values: readonly string[]): string[] {
 }
 
 function rejectedDeviceLine(serial: string): string {
-  if (serial === '(unreadable)') {
+  if (serial === UNREADABLE_DEVICE) {
     return 'a device was skipped; its record could not be read'
   }
-  if (serial === '(missing serial)') {
+  if (serial === MISSING_SERIAL) {
     return 'a device was skipped; it had no serial number'
   }
   return `device serial "${forLog(serial)}" was skipped; a serial is 4 to 32 letters or digits`

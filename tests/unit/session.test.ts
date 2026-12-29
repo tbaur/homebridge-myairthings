@@ -91,6 +91,18 @@ describe('CloudSession', () => {
     expect(listDevices).toHaveBeenCalledTimes(2)
   })
 
+  it('uses the stored sensors of a monitor that the first list names without them', async () => {
+    const session = new CloudSession({
+      client: client({ listDevices: jest.fn().mockResolvedValue([{ ...PLUS, sensors: [], sensorsOmitted: true }]) }),
+      log: logger(),
+      intervalMs: 300_000,
+      storedSensors: (serialNumber) => serialNumber === PLUS.serialNumber ? ['temp'] : undefined,
+      now: () => 0,
+    })
+
+    expect((await session.poll()).view?.monitors.map((monitor) => monitor.sensors)).toEqual([['temp']])
+  })
+
   it('keeps an unmapped sensor name on one log line', async () => {
     const log = logger()
     const session = new CloudSession({
@@ -181,6 +193,27 @@ describe('CloudSession', () => {
     expect(failed.view).toBeUndefined()
     expect(completed.view?.deviceListFresh).toBe(true)
     expect(later.view?.deviceListFresh).toBe(false)
+  })
+
+  it('does not call a device list fresh when part of it could not be read', async () => {
+    let complete = false
+    const session = new CloudSession({
+      client: client({ deviceListComplete: () => complete }),
+      log: logger(),
+      intervalMs: 300_000,
+      now: () => 0,
+    })
+
+    const partial = await session.poll()
+    complete = true
+    let last = partial
+    for (let poll = 0; poll < 6; poll += 1) {
+      last = await session.poll()
+    }
+
+    expect(partial.view?.monitors).toHaveLength(1)
+    expect(partial.view?.deviceListFresh).toBe(false)
+    expect(last.view?.deviceListFresh).toBe(true)
   })
 
   it('reports the cloud offline after three unreachable polls', async () => {

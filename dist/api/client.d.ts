@@ -25,6 +25,10 @@ export interface CloudClient {
     blockedForMs(now: number): number;
     rateBudget?(): RateBudget | undefined;
     listDevices(): Promise<ListedDevice[]>;
+    /** False when the last device list had an account or a device that could not be identified. */
+    deviceListComplete?(): boolean;
+    /** The accounts that the last device list had no monitor for. */
+    emptyAccounts?(): readonly string[];
     listSamples(accountIds: readonly string[]): Promise<SampleBatch>;
     /** One monitor's rating ranges. `serialNumber` is the serial as Airthings sent it. */
     listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>;
@@ -45,10 +49,14 @@ export declare class AirthingsClient implements CloudClient {
     private token?;
     private notBefore;
     private budget?;
+    private listComplete;
+    private accountsWithoutDevices;
     private abortController;
     constructor(options: ClientOptions);
     blockedForMs(now: number): number;
     rateBudget(): RateBudget | undefined;
+    deviceListComplete(): boolean;
+    emptyAccounts(): readonly string[];
     abort(): void;
     listDevices(): Promise<ListedDevice[]>;
     listSamples(accountIds: readonly string[]): Promise<SampleBatch>;

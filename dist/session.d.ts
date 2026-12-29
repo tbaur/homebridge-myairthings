@@ -22,6 +22,8 @@ interface SessionOptions {
     client: CloudClient;
     log: PluginLogger;
     intervalMs: number;
+    /** The sensors that an earlier run stored for a monitor, for a device list that comes without them. */
+    storedSensors?: (serialNumber: string) => readonly string[] | undefined;
     now?: () => number;
 }
 /** Polls Airthings and turns failures into a wait, not a tight loop. */
@@ -30,8 +32,8 @@ export declare class CloudSession {
     private devices;
     private polls;
     /**
-     * A device list was read, but no poll has completed with it yet. Removal
-     * waits for a fresh list, so the next completed poll still reports it.
+     * A complete device list was read, but no poll has completed with it yet.
+     * Removal counts fresh lists, so the next completed poll still reports it.
      */
     private listUnreported;
     /** Rejected-client polls in a row. Cleared only by an accepted poll. */
@@ -50,6 +52,8 @@ export declare class CloudSession {
     abort(): void;
     poll(): Promise<PollOutcome>;
     private load;
+    /** A device without its sensor list keeps the one it had, in this run or in the accessory cache. */
+    private retainSensors;
     /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
     private refreshThresholds;
     private budgetAllowsThresholds;

@@ -26,11 +26,11 @@ The [README](../README.md) covers installation. This page covers settings and be
 
 The environment variables `AIRTHINGS_CLIENT_ID` and `AIRTHINGS_CLIENT_SECRET` override `clientId` and `clientSecret` when they are set. The log says at startup when one of them is used.
 
-With no client id and no client secret, the plugin does not start and leaves cached accessories alone. A value it cannot use disables the plugin. Cached accessories then stay in their rooms and show No Response until the config is fixed.
+With no client id and no client secret, or with a value it cannot use, the plugin does not start. Cached accessories then stay in their rooms and show No Response until the config is fixed.
 
 ## Services
 
-Each monitor is one accessory in the Sensor category. HomeKit has no air quality category. Air Quality is the primary service, and the other services are linked to it, so the Home app shows one tile. A service is added only when the monitor's device list entry includes that sensor. Battery is added once a sample includes a battery level, and then stays.
+Each monitor is one accessory in the Sensor category. HomeKit has no air quality category. Air Quality is the primary service, and the other services are linked to it, so the Home app shows one tile. A service is added when the monitor's device list entry includes that sensor and a sample has a value for it, so a sensor that has not reported yet is not shown as 0. The service then stays for as long as the monitor lists the sensor. The numbers on the Air Quality service, such as PM2.5 and VOC, are added in the same way. Battery is added once a sample includes a battery level, and then stays.
 
 The accessory name is the monitor's name in the Airthings app, and the plugin updates it after a rename there. Characters HomeKit does not accept in a name, such as `#` or an emoji, become spaces. The plugin cannot see a name you set in the Home app. The model is the product name from Airthings, for example View Plus or Corentium Home 2.
 
@@ -81,11 +81,23 @@ The ranges are kept with the accessory, so a restart, or a failed read of the ra
 
 A sample older than three hours is inactive: the sensors keep the last numbers and report that they are not active. The accessory changes at the three hour mark, without waiting for a poll. A sample with no timestamp, or one more than five minutes ahead of the Homebridge clock, is inactive too.
 
+A sample older than 24 hours is not shown: every sensor of that monitor shows No Response until a new sample arrives. The Home app hardly shows that a sensor is inactive, so an old rating would otherwise look current for as long as an outage lasts. A sample with no timestamp, or one ahead of the clock, counts from when it arrived.
+
 A poll that returns no sample for a monitor changes nothing: the last sample stays, and its age still decides. After three polls in a row that could not reach Airthings, or three in a row that Airthings rejected, every monitor goes inactive. The next good poll makes them active again.
+
+When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still rates the readings that the new sample has. A temperature, humidity, carbon dioxide, light or battery sensor whose own number is older than 24 hours shows No Response, while the others go on. A number on the Air Quality service stays, inactive, so that one failed sensor does not hide the rating.
+
+A restart changes none of this. The plugin keeps each monitor's last sample with its accessory, and when each number was measured, and those ages decide. A number whose age is not known shows No Response. If what was stored for an accessory cannot be read, the accessory shows No Response until Airthings answers.
 
 ## Removal
 
-An accessory is removed only when a device list request succeeds and the monitor is not in it. A failed poll never removes an accessory.
+An accessory is removed only when three device lists in a row leave the monitor out. At the default interval, the third list comes about an hour after the first. If the monitor is in a list again before that, its accessory stays and the count starts again. A restart also starts the count again.
+
+These never remove an accessory:
+
+- A failed poll.
+- An empty device list, for one account or for all of them. If you removed the last monitor from an account, remove its accessory in the Homebridge settings.
+- A list with a device that has no readable serial number, or with an account that has no usable id. The missing monitor could be that one, so the list does not count.
 
 ## Logs
 
@@ -111,7 +123,7 @@ The version line is the one a bug report needs most. It is logged before the fir
 
 `Platform ready` means the first poll has finished. Each monitor's first reading follows it, marked `(initial)`. If the first poll fails, its error comes before `Platform ready`, and the accessory lines and the `(initial)` lines appear when Airthings answers.
 
-After startup, a monitor that joins the account logs `Registering accessory`. A name changed in the Airthings app logs `Renamed accessory "Zone Two" → "Zone Five"`. A monitor that leaves the account logs `Removing accessory "Zone Three", no longer in the Airthings account`.
+After startup, a monitor that joins the account logs `Registering accessory`. A name changed in the Airthings app logs `Renamed accessory "Zone Two" → "Zone Five"`. The first device list that leaves a monitor out logs `"Zone Three" is not in the Airthings device list. It stays until 3 lists in a row leave it out`, and the third logs `Removing accessory "Zone Three", no longer in the Airthings account`.
 
 Other lines:
 
@@ -122,6 +134,9 @@ Other lines:
 | `Airthings rejected the client credentials` | Once, when Airthings starts rejecting the client. |
 | `Airthings rate limit reached. Retry in 60s` | The hourly request budget is spent. The plugin waits and continues. |
 | `<name> inactive: <reason>` | Once, when a monitor goes inactive. |
+| `<name> shows No Response: no sample from the last 24 hours` | Once, at the first poll after a monitor's last sample is 24 hours old. |
+| `Airthings listed no monitors. …` | Once, when a device list is empty although there are accessories. They stay. |
+| `"<name>" shows No Response until Airthings answers: …` | At startup, when what was stored for an accessory cannot be read. |
 | `<name>: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago` | The first sample after startup, marked `(initial)`, then each time a reading moves more than a small step since the last line. A reading that moved shows both values, as in `CO2 612 → 845 ppm`. |
 | `<name>: Air good → poor (radon 160 Bq/m³)` | The tile changed. The reading in brackets caused it. |
 | `<name>: CO2 at or above 1000 ppm (1040)` | CO₂ crossed `co2DetectedThreshold`, in either direction. |
@@ -150,7 +165,7 @@ Each condition opens a PagerDuty alert while it is present and resolves it when 
 | `cloud-offline` | error | Three polls in a row could not reach Airthings |
 | `stale.<serial>` | warning | Airthings answers, but that monitor has no sample newer than three hours. The serial is lowercase |
 
-While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, its `stale.<serial>` page resolves with the next device list, even if it was removed while Homebridge was down.
+While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, no page opens for it, and one that is already open resolves when [its accessory is removed](#removal). A page for a monitor that has no accessory resolves with the next device list.
 
 ## Troubleshooting
 
@@ -159,6 +174,6 @@ While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal 
 3. **`Airthings rejected the client credentials`.** Check the client id and secret, and that the client still exists in the Airthings dashboard. If you create a new client, update the settings and restart.
 4. **`Airthings is unreachable`.** A network failure, a response the plugin could not read, or an Airthings server error. The plugin keeps polling at the normal interval.
 5. **`Airthings rate limit reached`.** Airthings allows a limited number of requests an hour per account, shared with anything else that uses the same account. The plugin waits and continues. A longer `refreshInterval` uses fewer requests.
-6. **A monitor disappeared from Home.** Airthings no longer lists it on the account.
+6. **A monitor disappeared from Home.** Three device lists in a row did not have it. See [Removal](#removal).
 7. **A reading looks old.** Some monitors upload only every hour or so. See [Stale readings](#stale-readings).
 8. **No pages arrive.** Check that `pagerdutySignals` is on, that the startup log has `homebridge-pagerduty support is enabled`, and that homebridge-pagerduty allows this plugin. A line saying `PagerDuty signals need Node 22.13 or later` means this Node version cannot write signals.

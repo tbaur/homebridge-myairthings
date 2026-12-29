@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type * as Sqlite from 'node:sqlite'
 
-import { Accessory, Categories, Characteristic, Formats, Perms, Service, uuid } from '@homebridge/hap-nodejs'
+import { Accessory, Categories, Characteristic, Formats, HAPStatus, HapStatusError, Perms, Service, uuid } from '@homebridge/hap-nodejs'
 import type { API, HAP, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import type { JsonRequest } from '../../src/api/http'
@@ -27,7 +27,7 @@ import {
 import { ensureCustom, PRESSURE, RADON_SHORT, RADON_SHORT_SPEC } from '../../src/devices/eve'
 import { AirthingsPlatform } from '../../src/platform'
 import { PagerDutySignals } from '../../src/pagerduty-signals'
-import { PLUGIN_NAME, readPluginVersion, STALE_AFTER_MS, UUID_PREFIX } from '../../src/settings'
+import { EXPIRED_AFTER_MS, PLUGIN_NAME, readPluginVersion, STALE_AFTER_MS, UUID_PREFIX } from '../../src/settings'
 import { fakeClientId, fakeClientSecret } from '../helpers/secrets'
 
 jest.mock('../../src/api/http', () => {
@@ -81,7 +81,7 @@ describe('AirthingsPlatform', () => {
   function bridge(storagePath = '/tmp/airthings-test'): API & { emit(event: string): void } {
     const listeners = new Map<string, Array<() => void>>()
     return {
-      hap: { Service, Characteristic, Categories: { SENSOR: Categories.SENSOR }, Formats, Perms, uuid },
+      hap: { Service, Characteristic, Categories: { SENSOR: Categories.SENSOR }, Formats, Perms, uuid, HapStatusError, HAPStatus },
       platformAccessory: TestAccessory,
       user: { storagePath: () => storagePath },
       on: (event: string, listener: () => void) => {
@@ -293,14 +293,15 @@ describe('AirthingsPlatform', () => {
         { ...devices[0] as Record<string, unknown>, name: 'Zone Three' },
         { serialNumber: 'SERIAL0003', name: 'Zone Four', type: 'WAVE_MINI', sensors: ['temp', 'humidity', 'voc'] })
       // The device list is read again on the seventh poll. Serials are logged lowercase, as they are kept.
-      await jest.advanceTimersByTimeAsync(300_000 * 6)
+      // One list that leaves a monitor out can be wrong, so the third in a row removes it.
+      await jest.advanceTimersByTimeAsync(300_000 * 6 * 3)
       await platform.settled()
 
       const accessoryLines = lines.filter((line) => /accessory|Platform ready/.test(line))
       expect(accessoryLines).toEqual([
-        'info Removing accessory "Zone Two", no longer in the Airthings account',
         'info Renamed accessory "Zone One" → "Zone Three"',
         'info Registering accessory "Zone Four" (Wave Mini serial0003)',
+        'info Removing accessory "Zone Two", no longer in the Airthings account',
       ])
       expect(registered.find((accessory) => accessory.displayName === 'Zone Three')).toBeDefined()
       expect(removed.map((accessory) => accessory.displayName)).toEqual(['Zone Two'])
@@ -738,6 +739,358 @@ describe('AirthingsPlatform', () => {
     }
   })
 
+  describe('a device list that leaves a monitor out', () => {
+    /** Runs one device list per answer, starting with the usual two monitors. Returns a function that reads the next list. */
+    async function start(): Promise<{ api: ReturnType<typeof bridge>, nextList: () => Promise<void> }> {
+      const api = bridge()
+      const platform = new AirthingsPlatform(log(), {
+        platform: 'MyAirthings',
+        name: 'MyAirthings',
+        clientId: fakeClientId(),
+        clientSecret: fakeClientSecret(),
+      }, api)
+      api.emit('didFinishLaunching')
+      await platform.settled()
+      expect(registered).toHaveLength(2)
+      return {
+        api,
+        nextList: async () => {
+          await jest.advanceTimersByTimeAsync(300_000 * 6)
+          await platform.settled()
+        },
+      }
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    it('keeps the accessory until three lists in a row leave it out, and starts again when it returns', async () => {
+      const { api, nextList } = await start()
+      const both = [...devices]
+      devices.splice(1)
+      await nextList()
+      expect(removed).toHaveLength(0)
+      expect(lines).toContain('info "Zone Two" is not in the Airthings device list. It stays until 3 lists in a row leave it out')
+      await nextList()
+      expect(removed).toHaveLength(0)
+
+      devices.splice(0, devices.length, ...both)
+      await nextList()
+      devices.splice(1)
+      await nextList()
+      await nextList()
+      expect(removed).toHaveLength(0)
+      await nextList()
+      expect(removed.map((accessory) => accessory.displayName)).toEqual(['Zone Two'])
+      api.emit('shutdown')
+    })
+
+    it('never removes an accessory because of an empty list', async () => {
+      const { api, nextList } = await start()
+      devices.splice(0)
+      for (let list = 0; list < 5; list += 1) {
+        await nextList()
+      }
+      expect(removed).toHaveLength(0)
+      expect(lines.filter((line) => line.includes('listed no monitors'))).toEqual([
+        'warn Airthings listed no monitors. 2 accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings',
+      ])
+      api.emit('shutdown')
+    })
+
+    it.each([
+      ['keeps', 'its list is empty', true, []],
+      ['removes', 'it is no longer in the account list', false, ['Zone Two']],
+    ])('%s the accessory of a second account when %s', async (_verb, _label, isListed, expected) => {
+      const SECOND = '00000000-0000-0000-0000-000000000002'
+      const second = { current: devices.splice(1), isListed: true }
+      const current = transport.getMockImplementation()
+      transport.mockImplementation(async (request) => {
+        if (request.url.endsWith('/accounts')) {
+          return { status: 200, body: JSON.stringify({ accounts: [{ id: ACCOUNT }, ...second.isListed ? [{ id: SECOND }] : []] }), headers: {} }
+        }
+        if (request.url.includes(SECOND) && request.url.endsWith('/devices')) {
+          return { status: 200, body: JSON.stringify({ devices: second.current }), headers: {} }
+        }
+        return current?.(request) ?? { status: 500, body: '', headers: {} }
+      })
+      const { api, nextList } = await start()
+      second.current = []
+      second.isListed = isListed
+      for (let list = 0; list < 5; list += 1) {
+        await nextList()
+      }
+      expect(removed.map((accessory) => accessory.displayName)).toEqual(expected)
+      expect(lines.filter((line) => line.includes('listed no monitors'))).toEqual(isListed
+        ? ['warn Airthings listed no monitors for one account. 1 accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings']
+        : [])
+      api.emit('shutdown')
+    })
+
+    it.each([
+      ['a record that is not readable', null],
+      ['a record with no serial number', { name: 'Zone Two', type: 'VIEW_RADON', sensors: ['temp'] }],
+    ])('does not count a list with %s', async (_label, record) => {
+      const { api, nextList } = await start()
+      devices[1] = record
+      for (let list = 0; list < 5; list += 1) {
+        await nextList()
+      }
+      expect(removed).toHaveLength(0)
+      api.emit('shutdown')
+    })
+
+    it('does not count a list when an account could not be read', async () => {
+      const { api, nextList } = await start()
+      devices.splice(1)
+      const current = transport.getMockImplementation()
+      transport.mockImplementation(async (request) => (
+        request.url.endsWith('/accounts')
+          ? { status: 200, body: JSON.stringify({ accounts: [{ id: ACCOUNT }, { id: null }] }), headers: {} }
+          : current?.(request) ?? { status: 500, body: '', headers: {} }
+      ))
+      for (let list = 0; list < 5; list += 1) {
+        await nextList()
+      }
+      expect(removed).toHaveLength(0)
+      api.emit('shutdown')
+    })
+  })
+
+  describe('a reading the sample does not have', () => {
+    const POLLUTION = '2980000001'
+
+    function answerWith(sensors: unknown[]): void {
+      const current = transport.getMockImplementation()
+      transport.mockImplementation(async (request) => (
+        request.url.includes('/sensors')
+          ? { status: 200, headers: {}, body: JSON.stringify({ hasNext: false, results: [sample(POLLUTION, sensors)] }) }
+          : current?.(request) ?? { status: 500, body: '', headers: {} }
+      ))
+    }
+
+    function start(cached?: TestAccessory): { api: ReturnType<typeof bridge>, platform: AirthingsPlatform } {
+      const api = bridge()
+      const platform = new AirthingsPlatform(log(), {
+        platform: 'MyAirthings',
+        name: 'MyAirthings',
+        clientId: fakeClientId(),
+        clientSecret: fakeClientSecret(),
+      }, api)
+      if (cached !== undefined) {
+        platform.configureAccessory(cached as unknown as PlatformAccessory)
+      }
+      api.emit('didFinishLaunching')
+      return { api, platform }
+    }
+
+    beforeEach(() => {
+      devices.splice(0, devices.length, {
+        serialNumber: POLLUTION,
+        name: 'Zone Three',
+        type: 'VIEW_POLLUTION',
+        sensors: ['temp', 'humidity', 'co2', 'voc', 'pm25', 'light', 'pm1'],
+      })
+    })
+
+    it('is not shown as zero or normal on a new accessory, and appears with its first value', async () => {
+      jest.useFakeTimers()
+      try {
+        answerWith([{ sensorType: 'humidity', value: 40, unit: 'pct' }, { sensorType: 'co2', value: null, unit: 'ppm' }])
+        const { api, platform } = start()
+        await platform.settled()
+        const accessory = registered[0]
+        const air = accessory?.getService(Service.AirQualitySensor)
+        expect(accessory?.getService(Service.HumiditySensor)?.getCharacteristic(Characteristic.CurrentRelativeHumidity).value).toBe(40)
+        expect(accessory?.getService(Service.TemperatureSensor)).toBeUndefined()
+        expect(accessory?.getService(Service.CarbonDioxideSensor)).toBeUndefined()
+        expect(accessory?.getService(Service.LightSensor)).toBeUndefined()
+        for (const name of ['PM2.5 Density', 'VOC Density', 'VOC', 'PM1 Density']) {
+          expect({ name, shown: air?.testCharacteristic(name) }).toEqual({ name, shown: false })
+        }
+
+        answerWith([{ sensorType: 'co2', value: 1500, unit: 'ppm' }, { sensorType: 'voc', value: 5000, unit: 'ppb' }])
+        await jest.advanceTimersByTimeAsync(300_000)
+        await platform.settled()
+        const carbon = accessory?.getService(Service.CarbonDioxideSensor)
+        expect(carbon?.getCharacteristic(Characteristic.CarbonDioxideDetected).value)
+          .toBe(Characteristic.CarbonDioxideDetected.CO2_LEVELS_ABNORMAL)
+        // Above HAP's own limit of 1000 µg/m³ for this characteristic.
+        expect(air?.getCharacteristic(Characteristic.VOCDensity).value).toBeGreaterThan(10_000)
+        api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('does not become a live reading after a restart', async () => {
+      jest.useFakeTimers()
+      try {
+        answerWith([{ sensorType: 'temp', value: 21, unit: 'c' }, { sensorType: 'pm25', value: 30, unit: 'ugm3' }])
+        const first = start()
+        await first.platform.settled()
+        answerWith([{ sensorType: 'humidity', value: 40, unit: 'pct' }])
+        await jest.advanceTimersByTimeAsync(300_000)
+        await first.platform.settled()
+        first.api.emit('shutdown')
+        const cached = registered[0]
+        if (cached === undefined) {
+          throw new Error(lines.join('\n'))
+        }
+        cached.context = JSON.parse(JSON.stringify(cached.context)) as Record<string, unknown>
+
+        transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+        const second = start(cached)
+        await second.platform.settled()
+
+        const active = (service: Service | undefined) => service?.getCharacteristic(Characteristic.StatusActive).value
+        expect(active(cached.getService(Service.HumiditySensor))).toBe(true)
+        expect(active(cached.getService(Service.TemperatureSensor))).toBe(false)
+        const air = cached.getService(Service.AirQualitySensor)
+        expect(air?.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.UNKNOWN)
+        expect(active(air)).toBe(false)
+        second.api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('shows No Response after a restart too, once it is older than 24 hours', async () => {
+      jest.useFakeTimers()
+      try {
+        answerWith([{ sensorType: 'temp', value: 21, unit: 'c' }, { sensorType: 'humidity', value: 40, unit: 'pct' }])
+        const first = start()
+        await first.platform.settled()
+        answerWith([{ sensorType: 'humidity', value: 40, unit: 'pct' }])
+        await jest.advanceTimersByTimeAsync(EXPIRED_AFTER_MS + 300_000)
+        await first.platform.settled()
+        first.api.emit('shutdown')
+        const cached = registered[0]!
+        cached.context = JSON.parse(JSON.stringify(cached.context)) as Record<string, unknown>
+
+        transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+        const second = start(cached)
+        await second.platform.settled()
+
+        await expect(cached.getService(Service.TemperatureSensor)?.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest())
+          .rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        await expect(cached.getService(Service.HumiditySensor)?.getCharacteristic(Characteristic.CurrentRelativeHumidity).handleGetRequest())
+          .resolves.toBe(40)
+        second.api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('is not taken from a service that an earlier version had marked inactive', async () => {
+      transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+      const cached = new TestAccessory('Zone Three', uuid.generate(`${UUID_PREFIX}${POLLUTION}`))
+      cached.context = {
+        serialNumber: POLLUTION,
+        deviceType: 'VIEW_POLLUTION',
+        sensors: ['temp', 'humidity'],
+        reportsBattery: false,
+        recordedAt: Date.now(),
+      }
+      cached.addService(Service.AirQualitySensor).updateCharacteristic(Characteristic.StatusActive, true)
+      const temperature = cached.addService(Service.TemperatureSensor)
+      temperature.updateCharacteristic(Characteristic.CurrentTemperature, 21).updateCharacteristic(Characteristic.StatusActive, false)
+      const humidity = cached.addService(Service.HumiditySensor)
+      humidity.updateCharacteristic(Characteristic.CurrentRelativeHumidity, 40).updateCharacteristic(Characteristic.StatusActive, true)
+      const { api, platform } = start(cached)
+      await platform.settled()
+
+      await expect(temperature.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest())
+        .rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      await expect(humidity.getCharacteristic(Characteristic.CurrentRelativeHumidity).handleGetRequest()).resolves.toBe(40)
+      api.emit('shutdown')
+    })
+
+    it('is not read from the zeros that an accessory of an earlier version holds', async () => {
+      transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+      const cached = new TestAccessory('Zone Three', uuid.generate(`${UUID_PREFIX}${POLLUTION}`))
+      cached.context = {
+        serialNumber: POLLUTION,
+        deviceType: 'VIEW_POLLUTION',
+        sensors: ['temp', 'humidity', 'co2', 'pm25'],
+        reportsBattery: false,
+        recordedAt: Date.now(),
+      }
+      cached.addService(Service.AirQualitySensor).getCharacteristic(Characteristic.PM2_5Density)
+      cached.addService(Service.TemperatureSensor)
+      cached.addService(Service.CarbonDioxideSensor).getCharacteristic(Characteristic.CarbonDioxideLevel)
+      cached.addService(Service.HumiditySensor).updateCharacteristic(Characteristic.CurrentRelativeHumidity, 40)
+      const { api, platform } = start(cached)
+      await platform.settled()
+
+      const active = (service: Service | undefined) => service?.getCharacteristic(Characteristic.StatusActive).value
+      expect(active(cached.getService(Service.HumiditySensor))).toBe(true)
+      expect(active(cached.getService(Service.TemperatureSensor))).toBe(false)
+      expect(active(cached.getService(Service.CarbonDioxideSensor))).toBe(false)
+      expect(cached.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality).value)
+        .toBe(Characteristic.AirQuality.UNKNOWN)
+      api.emit('shutdown')
+    })
+  })
+
+  describe('a cached accessory whose stored details cannot be read', () => {
+    function cachedAccessory(context: Record<string, unknown>): TestAccessory {
+      const cached = new TestAccessory('Zone One', uuid.generate(`${UUID_PREFIX}${PLUS}`))
+      cached.context = context
+      cached.addService(Service.AirQualitySensor).updateCharacteristic(Characteristic.AirQuality, Characteristic.AirQuality.EXCELLENT)
+      cached.addService(Service.CarbonDioxideSensor)
+      cached.addService(Service.TemperatureSensor).updateCharacteristic(Characteristic.CurrentTemperature, 21)
+      return cached
+    }
+
+    it.each([
+      ['no serial number', {}],
+      ['no sensor list', { serialNumber: PLUS, deviceType: 'VIEW_PLUS', recordedAt: Date.now() }],
+    ])('keeps its services and answers No Response with %s, until Airthings lists it', async (_label, context) => {
+      jest.useFakeTimers()
+      try {
+        const current = transport.getMockImplementation()
+        transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+        const api = bridge()
+        const cached = cachedAccessory(context)
+        const platform = new AirthingsPlatform(log(), {
+          platform: 'MyAirthings',
+          name: 'MyAirthings',
+          clientId: fakeClientId(),
+          clientSecret: fakeClientSecret(),
+        }, api)
+        platform.configureAccessory(cached as unknown as PlatformAccessory)
+        api.emit('didFinishLaunching')
+        await platform.settled()
+
+        const carbon = cached.getService(Service.CarbonDioxideSensor)
+        const temperature = cached.getService(Service.TemperatureSensor)?.getCharacteristic(Characteristic.CurrentTemperature)
+        const quality = cached.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality)
+        expect(carbon).toBeDefined()
+        await expect(quality?.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        await expect(temperature?.handleGetRequest()).rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        expect(lines).toContain('warn "Zone One" shows No Response until Airthings answers: what was stored for it cannot be read')
+
+        transport.mockImplementation(async (request) => current?.(request) ?? { status: 500, body: '', headers: {} })
+        await jest.advanceTimersByTimeAsync(300_000)
+        await platform.settled()
+        await expect(quality?.handleGetRequest()).resolves.toBe(Characteristic.AirQuality.GOOD)
+        // The same 21 °C as before, so nothing is pushed that would clear the failed read.
+        await expect(temperature?.handleGetRequest()).resolves.toBe(21)
+        expect(cached.getService(Service.CarbonDioxideSensor)).toBe(carbon)
+        expect(removed).toHaveLength(0)
+        api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+  })
+
   it('shows a restored monitor with no sample time as inactive', async () => {
     const api = bridge()
     const cached = new TestAccessory('Zone One', uuid.generate('restored-no-time'))
@@ -946,6 +1299,54 @@ describe('AirthingsPlatform', () => {
         expect(active(PLUS)).toBe(0)
         api.emit('shutdown')
       } finally {
+        rmSync(storagePath, { recursive: true, force: true })
+      }
+    })
+
+    it.each([
+      ['its accessory is removed', 1, [1, 1, 0]],
+      ['it reports again, when the list is empty', 0, [1, 1, 1]],
+    ])('keeps the page of a stale monitor that a list leaves out until %s', async (_label, left, expected) => {
+      jest.useFakeTimers()
+      const storagePath = mkdtempSync(join(tmpdir(), 'airthings-signals-'))
+      try {
+        const old = new Date(Date.now() - STALE_AFTER_MS - 1).toISOString()
+        const current = transport.getMockImplementation()
+        transport.mockImplementation(async (request) => {
+          const answer = await current?.(request) ?? { status: 500, body: '', headers: {} }
+          if (!request.url.includes('/sensors')) {
+            return answer
+          }
+          const page = JSON.parse(answer.body) as { results: Array<{ serialNumber: string, recorded: string }> }
+          for (const result of page.results.filter((item) => item.serialNumber === RADON)) {
+            result.recorded = old
+          }
+          return { ...answer, body: JSON.stringify(page) }
+        })
+        const api = bridge(storagePath)
+        const platform = new AirthingsPlatform(log(), {
+          platform: 'MyAirthings',
+          name: 'MyAirthings',
+          clientId: fakeClientId(),
+          clientSecret: fakeClientSecret(),
+          pagerdutySignals: true,
+        }, api)
+        api.emit('didFinishLaunching')
+        await platform.settled()
+        const page = () => readRows(storagePath).find((row) => row.signal === staleSignalName(RADON))?.active
+        expect(page()).toBe(1)
+
+        devices.splice(left)
+        const pages: unknown[] = []
+        for (let list = 0; list < 3; list += 1) {
+          await jest.advanceTimersByTimeAsync(300_000 * 6)
+          await platform.settled()
+          pages.push(page())
+        }
+        expect(pages).toEqual(expected)
+        api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
         rmSync(storagePath, { recursive: true, force: true })
       }
     })

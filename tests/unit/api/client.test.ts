@@ -68,7 +68,7 @@ describe('rate limit headers', () => {
 describe('parse', () => {
   it('reads a token, accounts, devices, and a sensor page', () => {
     expect(parseToken(JSON.stringify({ access_token: 'test-token', token_type: 'Bearer', expires_in: 10 })).token).toBe('test-token')
-    expect(parseAccounts(JSON.stringify({ accounts: [{ id: ACCOUNT }, { id: '' }] }))).toEqual([{ id: ACCOUNT }])
+    expect(parseAccounts(JSON.stringify({ accounts: [{ id: ACCOUNT }, { id: '' }] }))).toEqual({ accounts: [{ id: ACCOUNT }], rejected: 1 })
     expect(parseDevices(JSON.stringify({
       devices: [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp', 1] }, { serialNumber: 'no' }],
     }))).toEqual({
@@ -209,6 +209,43 @@ describe('AirthingsClient', () => {
     await api.listDevices()
 
     expect(api.rateBudget()).toEqual({ remaining: 117 })
+  })
+
+  it.each([
+    ['a readable list', [{ id: ACCOUNT }], [], true],
+    ['a serial it does not use', [{ id: ACCOUNT }], [{ serialNumber: 'no' }], true],
+    ['a record it cannot read', [{ id: ACCOUNT }], [7], false],
+    ['a record with no serial', [{ id: ACCOUNT }], [{ name: 'Zone Two' }], false],
+    ['an account with no id', [{ id: ACCOUNT }, {}], [], false],
+  ])('says whether the device list was complete after %s', async (_label, accounts, extra, complete) => {
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      if (request.url.endsWith('/accounts')) {
+        return json(200, { accounts })
+      }
+      return json(200, { devices: [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }, ...extra] })
+    })
+
+    await expect(api.listDevices()).resolves.toHaveLength(1)
+    expect(api.deviceListComplete()).toBe(complete)
+  })
+
+  it('names the accounts whose device list was empty', async () => {
+    const SECOND = '00000000-0000-0000-0000-000000000002'
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      if (request.url.endsWith('/accounts')) {
+        return json(200, { accounts: [{ id: ACCOUNT }, { id: SECOND }] })
+      }
+      return json(200, { devices: request.url.includes(SECOND) ? [] : [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }] })
+    })
+
+    await api.listDevices()
+    expect(api.emptyAccounts()).toEqual([SECOND])
   })
 
   it('retries once after a 401 and pages sensors', async () => {

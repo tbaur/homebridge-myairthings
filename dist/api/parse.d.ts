@@ -18,6 +18,11 @@ export interface AccessToken {
 export interface AccountRow {
     id: string;
 }
+export interface ParsedAccountList {
+    accounts: AccountRow[];
+    /** How many accounts had no usable id. Their monitors are in no device list. */
+    rejected: number;
+}
 export interface DeviceRow {
     serialNumber: string;
     /** The serial as sent, for a URL. `serialNumber` is lowercase. */
@@ -29,8 +34,13 @@ export interface DeviceRow {
     /** Undefined when the payload omitted `sensors`. An empty array was present. */
     sensors?: string[];
 }
+/** Stands in for the serial of a device record that could not be read. */
+export declare const UNREADABLE_DEVICE = "(unreadable)";
+/** Stands in for the serial of a device record that had none. */
+export declare const MISSING_SERIAL = "(missing serial)";
 export interface ParsedDeviceList {
     devices: DeviceRow[];
+    /** The serial of each device that was skipped, or one of the two stand-ins above. */
     rejected: string[];
     received: number;
 }
@@ -39,7 +49,7 @@ export interface SensorPage {
     hasNext: boolean;
 }
 export declare function parseToken(body: string): AccessToken;
-export declare function parseAccounts(body: string): AccountRow[];
+export declare function parseAccounts(body: string): ParsedAccountList;
 export declare function parseDevices(body: string): ParsedDeviceList;
 export declare function parseSensors(body: string, recordedAt: (value: string) => number | undefined): SensorPage;
 /**

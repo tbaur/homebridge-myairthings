@@ -10,7 +10,8 @@
  * A monitor's identity is its serial number. Adopting a cached accessory keeps
  * the room and the automations. A bad config leaves those accessories
  * registered and answering No Response. A failed poll does not remove one.
- * A monitor is removed only after a device list that succeeded and omitted it.
+ * A monitor is removed only after several complete device lists in a row that
+ * omitted it, and never because a list was empty.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AirthingsPlatform = void 0;
@@ -38,6 +39,9 @@ class AirthingsPlatform {
     pluginVersion;
     restored = new Map();
     handlers = new Map();
+    /** Complete device lists in a row that left each accessory out. */
+    omissions = new Map();
+    emptyListLogged = false;
     diagnostics = new collector_1.DiagnosticsCollector();
     config;
     session;
@@ -140,7 +144,10 @@ class AirthingsPlatform {
                 continue;
             }
             const context = (0, context_1.parseAccessoryContext)(accessory.context);
-            if (context === undefined) {
+            // Without a sensor list, every service but the tile would be removed.
+            if (context === undefined || !(0, plan_1.hasPublishableSensor)((0, plan_1.planFor)(context.sensors))) {
+                this.refuseReads(accessory);
+                this.log.warn(`"${(0, redact_1.forLog)(accessory.displayName)}" shows No Response until Airthings answers: what was stored for it cannot be read`);
                 continue;
             }
             const handler = new monitor_1.MonitorAccessory({
@@ -150,6 +157,7 @@ class AirthingsPlatform {
                 model: (0, names_1.modelLabel)(context.deviceType, context.productName),
                 serialNumber: context.serialNumber,
                 unavailable: false,
+                times: context.times,
             });
             const recordedAt = context.recordedAt;
             handler.sync({
@@ -158,7 +166,7 @@ class AirthingsPlatform {
                 reading: {
                     active: (0, sample_1.isFresh)(recordedAt, Date.now()),
                     recordedAt,
-                    ...(0, monitor_1.readingFromAccessory)(accessory, this.hap),
+                    ...(context.reading ?? (0, monitor_1.readingFromAccessory)(accessory, this.hap)),
                 },
                 thresholds: context.thresholds,
             });
@@ -184,6 +192,7 @@ class AirthingsPlatform {
             client: this.client,
             log: this.log,
             intervalMs: this.config.refreshIntervalSec * 1000,
+            storedSensors: (serialNumber) => (0, context_1.parseAccessoryContext)(this.restored.get(this.uuid(serialNumber))?.context)?.sensors,
         });
         const started = Date.now();
         // A fault in this plugin is not a reason to poll faster than configured.
@@ -229,23 +238,28 @@ class AirthingsPlatform {
         if (!outcome.reportSignals) {
             return;
         }
+        const { view } = outcome;
+        const listed = new Set(view?.listedSerials);
+        const handlers = [...this.handlers.values()];
         this.signals.record({
             authFailed: outcome.authFailed,
             cloudOffline: outcome.cloudOffline,
-            monitors: outcome.view?.monitors.map((monitor) => ({
-                serialNumber: monitor.serialNumber,
-                name: monitor.name,
-                // The handler holds the last sample when this poll had none for the monitor.
-                fresh: this.handlers.get(this.uuid(monitor.serialNumber))?.isLive() ?? monitor.reading.active,
-            })),
-            deviceListFresh: outcome.view?.deviceListFresh ?? false,
+            monitors: view && handlers
+                .filter((handler) => listed.has(handler.serialNumber))
+                .map((handler) => ({ serialNumber: handler.serialNumber, name: handler.displayName, fresh: handler.isLive() })),
+            unlisted: handlers.map((handler) => handler.serialNumber).filter((serial) => !listed.has(serial)),
+            deviceListFresh: view?.deviceListFresh ?? false,
         });
     }
     applyView(view) {
         const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor));
         const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]));
+        const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)));
+        for (const uuid of listed) {
+            this.omissions.delete(uuid);
+        }
         if (view.deviceListFresh) {
-            this.removeMissing(new Set(view.listedSerials.map((serial) => this.uuid(serial))));
+            this.removeMissing(listed, new Set(view.emptyAccounts));
         }
         // The first device list names every accessory. After it, only a monitor
         // that joins the account is named.
@@ -325,7 +339,6 @@ class AirthingsPlatform {
             ? snapshot.reading
             : existing.heldReading(Date.now());
         const battery = previous?.reportsBattery === true || reading.batteryPercent !== undefined;
-        (0, context_1.writeContext)(accessory, { ...snapshot, reading }, battery);
         this.restored.set(accessory.UUID, accessory);
         const handler = existing ?? new monitor_1.MonitorAccessory({
             host: this,
@@ -334,21 +347,41 @@ class AirthingsPlatform {
             model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
             unavailable: false,
+            times: previous?.times,
         });
         handler.updateIdentity({
             displayName: accessory.displayName,
             model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
         });
-        handler.sync({ sensors: snapshot.sensors, battery, reading, thresholds: snapshot.thresholds });
+        handler.sync({ sensors: snapshot.sensors, battery, reading, sampled: snapshot.samplePresent, thresholds: snapshot.thresholds });
+        (0, context_1.writeContext)(accessory, { ...snapshot, reading }, battery, handler.readingTimes());
         this.handlers.set(accessory.UUID, handler);
     }
-    removeMissing(keep) {
+    /** Remove each accessory that enough complete device lists in a row have left out. */
+    removeMissing(keep, emptyAccounts) {
+        const missing = [...this.restored].filter(([uuid]) => !keep.has(uuid));
+        // An empty list is not proof that every monitor is gone, for one account
+        // or for all of them, and it would remove every accessory it has.
+        const kept = missing.filter(([, accessory]) => {
+            const accountId = (0, context_1.parseAccessoryContext)(accessory.context)?.accountId;
+            return keep.size === 0 || (accountId !== undefined && emptyAccounts.has(accountId));
+        });
+        if (kept.length > 0 && !this.emptyListLogged) {
+            this.log.warn(`Airthings listed no monitors${keep.size === 0 ? '' : ' for one account'}. ${kept.length} accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings`);
+        }
+        this.emptyListLogged = kept.length > 0;
         const stale = [];
-        for (const [uuid, accessory] of this.restored) {
-            if (keep.has(uuid)) {
+        for (const [uuid, accessory] of missing.filter((entry) => !kept.includes(entry))) {
+            const omitted = (this.omissions.get(uuid) ?? 0) + 1;
+            if (omitted < settings_1.LISTS_BEFORE_REMOVAL) {
+                this.omissions.set(uuid, omitted);
+                if (omitted === 1) {
+                    this.log.info(`"${(0, redact_1.forLog)(accessory.displayName)}" is not in the Airthings device list. It stays until ${settings_1.LISTS_BEFORE_REMOVAL} lists in a row leave it out`);
+                }
                 continue;
             }
+            this.omissions.delete(uuid);
             this.log.info(`Removing accessory "${(0, redact_1.forLog)(accessory.displayName)}", no longer in the Airthings account`);
             const serialNumber = (0, context_1.parseAccessoryContext)(accessory.context)?.serialNumber;
             if (serialNumber !== undefined) {
@@ -409,19 +442,23 @@ class AirthingsPlatform {
     }
     keepRestoredUnavailable() {
         for (const accessory of this.restored.values()) {
-            const context = (0, context_1.parseAccessoryContext)(accessory.context);
-            new monitor_1.MonitorAccessory({
-                host: this,
-                accessory,
-                displayName: accessory.displayName,
-                model: (0, names_1.modelLabel)(context?.deviceType ?? '', context?.productName),
-                serialNumber: context?.serialNumber ?? accessory.UUID,
-                unavailable: true,
-            });
+            this.refuseReads(accessory);
         }
         if (this.restored.size > 0) {
             this.log.warn(`${this.restored.size} cached accessory(ies) inactive`);
         }
+    }
+    /** Answer every read of a cached accessory with No Response. */
+    refuseReads(accessory) {
+        const context = (0, context_1.parseAccessoryContext)(accessory.context);
+        new monitor_1.MonitorAccessory({
+            host: this,
+            accessory,
+            displayName: accessory.displayName,
+            model: (0, names_1.modelLabel)(context?.deviceType ?? '', context?.productName),
+            serialNumber: context?.serialNumber ?? accessory.UUID,
+            unavailable: true,
+        });
     }
     markStale(reason = 'three unreachable polls') {
         for (const handler of this.handlers.values()) {

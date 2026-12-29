@@ -72,6 +72,13 @@ export const MAX_REFRESH_SEC = 3_600
 export const DEVICE_LIST_EVERY = 6
 
 /**
+ * Complete device lists in a row that must leave a monitor out before its
+ * accessory is removed. Removal loses the room and the automations, and one
+ * list can be wrong. At the default interval this takes about an hour.
+ */
+export const LISTS_BEFORE_REMOVAL = 3
+
+/**
  * How often a monitor's rating ranges are read again. They change only when
  * someone edits the thresholds in the Airthings app, and a restart reads them
  * at once. Five monitors cost five requests every six hours.
@@ -103,6 +110,15 @@ export const MAX_SENSOR_PAGES = 5
 
 /** A reading older than this is inactive. Radon itself updates about hourly. */
 export const STALE_AFTER_MS = 3 * 60 * 60_000
+
+/**
+ * A reading older than this is not shown at all: it answers No Response.
+ *
+ * Between this and {@link STALE_AFTER_MS} the last number stays, marked
+ * inactive. The Home app hardly shows that mark, so without this limit an old
+ * "good" rating would look current for as long as an outage lasts.
+ */
+export const EXPIRED_AFTER_MS = 24 * 60 * 60_000
 
 /** How far in the future a timestamp may be and still count as fresh. */
 export const FUTURE_SKEW_MS = 5 * 60_000

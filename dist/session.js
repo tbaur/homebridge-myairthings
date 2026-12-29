@@ -34,8 +34,8 @@ class CloudSession {
     devices;
     polls = 0;
     /**
-     * A device list was read, but no poll has completed with it yet. Removal
-     * waits for a fresh list, so the next completed poll still reports it.
+     * A complete device list was read, but no poll has completed with it yet.
+     * Removal counts fresh lists, so the next completed poll still reports it.
      */
     listUnreported = false;
     /** Rejected-client polls in a row. Cleared only by an accepted poll. */
@@ -85,9 +85,9 @@ class CloudSession {
     async load() {
         if (this.devices === undefined || this.polls % settings_1.DEVICE_LIST_EVERY === 0) {
             try {
-                const listed = retainSensors(await this.options.client.listDevices(), this.devices);
+                const listed = this.retainSensors(await this.options.client.listDevices());
                 this.devices = dedupe(listed, this.options.log);
-                this.listUnreported = true;
+                this.listUnreported = this.options.client.deviceListComplete?.() ?? true;
                 this.polls = 0;
             }
             catch (error) {
@@ -113,8 +113,20 @@ class CloudSession {
             deviceListFresh,
             ignored: batch.ignored,
             listedSerials: this.devices.map((device) => device.serialNumber),
+            emptyAccounts: this.options.client.emptyAccounts?.() ?? [],
             monitors: this.devices.flatMap((device) => publishable(device, batch.readings, this.thresholds.get(device.serialNumber)?.thresholds)),
         };
+    }
+    /** A device without its sensor list keeps the one it had, in this run or in the accessory cache. */
+    retainSensors(incoming) {
+        const prior = new Map((this.devices ?? []).map((device) => [device.serialNumber, device.sensors]));
+        return incoming.map((device) => {
+            if (!device.sensorsOmitted) {
+                return device;
+            }
+            const kept = prior.get(device.serialNumber) ?? this.options.storedSensors?.(device.serialNumber);
+            return kept === undefined ? { ...device, sensors: [] } : { ...device, sensors: kept, sensorsOmitted: false };
+        });
     }
     /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
     async refreshThresholds(devices) {
@@ -342,19 +354,6 @@ function countsAsOutage(error) {
         return error.status >= 500 || error.status === 408;
     }
     return false;
-}
-function retainSensors(incoming, previous) {
-    const prior = new Map((previous ?? []).map((device) => [device.serialNumber, device]));
-    return incoming.map((device) => {
-        if (!device.sensorsOmitted) {
-            return device;
-        }
-        const kept = prior.get(device.serialNumber);
-        if (kept === undefined) {
-            return { ...device, sensors: [] };
-        }
-        return { ...device, sensors: kept.sensors, sensorsOmitted: false };
-    });
 }
 function dedupe(devices, log) {
     const seen = new Set();

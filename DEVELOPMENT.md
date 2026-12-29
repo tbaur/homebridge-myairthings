@@ -48,7 +48,8 @@ Airthings facts live in [docs/API.md](docs/API.md). User-facing behavior lives i
 - **The platform name is `MyAirthings`.** Homebridge already has a platform named Airthings.
 - **Identity is the serial number, in lowercase.** Changing how the UUID is derived re-creates every accessory and loses its room and automations.
 - **Bad config disables the platform. It does not unregister anything.**
-- **A failed poll never removes a monitor.** Only a successful device list that omits it does.
+- **A failed poll never removes a monitor.** Only three complete device lists in a row that omit it do. An empty list, or one with an account or a device that could not be identified, does not count.
+- **A value that no sample gave is never shown.** HomeKit starts a new number at 0, so a service or a number is added with its first value.
 - **The client secret never reaches a log,** not its value, its length, or a prefix.
 - **When a monitor reports radon, the tile is radon.**
 - **An outage does not speed up polling.** The request budget is shared by every call, so a retry loop would spend it.

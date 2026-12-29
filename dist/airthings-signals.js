@@ -22,8 +22,8 @@ const pagerduty_signals_1 = require("./pagerduty-signals");
 exports.PAGERDUTY_STARTUP_LOG = 'homebridge-pagerduty support is enabled (auth-failed, cloud-offline, stale.<serial>)';
 exports.SIGNAL_AUTH_FAILED = 'auth-failed';
 exports.SIGNAL_CLOUD_OFFLINE = 'cloud-offline';
-exports.AUTH_FAILED_SUMMARY = 'Airthings rejected the API client. HomeKit is showing the last readings until the client id and secret work again.';
-exports.CLOUD_OFFLINE_SUMMARY = 'Homebridge has not reached Airthings. The monitors are showing their last readings.';
+exports.AUTH_FAILED_SUMMARY = 'Airthings rejected the API client. The monitors get no new readings until the client id and secret work again.';
+exports.CLOUD_OFFLINE_SUMMARY = 'Homebridge has not reached Airthings. The monitors get no new readings until it does.';
 const STALE_SEVERITY = 'warning';
 const SIGNAL_NAME = /^[a-z0-9._-]{1,64}$/;
 /** `stale.<serial>`. The serial is lowercased so the store's name check accepts it. */
@@ -43,6 +43,7 @@ function staleSummary(name, serialNumber) {
 class AirthingsSignals {
     writer;
     summaries = new Map();
+    unlisted = new Set();
     constructor(writer) {
         this.writer = writer;
     }
@@ -65,7 +66,8 @@ class AirthingsSignals {
         if (update.monitors === undefined) {
             return;
         }
-        const present = new Set();
+        this.unlisted = new Set(update.unlisted);
+        const present = new Set(this.unlisted);
         for (const monitor of update.monitors) {
             present.add(monitor.serialNumber);
             this.writeStale(monitor.serialNumber, monitor.name, !monitor.fresh);
@@ -79,20 +81,18 @@ class AirthingsSignals {
                 this.summaries.delete(serial);
             }
         }
-        // The loop above only knows monitors seen since launch. A monitor removed
-        // while Homebridge was down left its row in the store, and clearExcept
-        // resolves it. An empty list is not taken as proof that every monitor is gone.
-        if (present.size > 0) {
-            this.writer.clearExcept([
-                exports.SIGNAL_AUTH_FAILED,
-                exports.SIGNAL_CLOUD_OFFLINE,
-                ...[...present].map((serial) => staleSignalName(serial)),
-            ]);
-        }
+        // The loop above only knows monitors seen since launch. One whose accessory
+        // was removed while Homebridge was down left its row in the store, and
+        // clearExcept resolves it.
+        this.writer.clearExcept([
+            exports.SIGNAL_AUTH_FAILED,
+            exports.SIGNAL_CLOUD_OFFLINE,
+            ...[...present].map((serial) => staleSignalName(serial)),
+        ]);
     }
-    /** Turn a known monitor's stale signal on. Does nothing while the account itself is the page. */
+    /** Turn a listed monitor's stale signal on. Does nothing while the account itself is the page. */
     expire(serial) {
-        if (!this.summaries.has(serial)) {
+        if (!this.summaries.has(serial) || this.unlisted.has(serial)) {
             return;
         }
         this.writeStale(serial, '', true);
