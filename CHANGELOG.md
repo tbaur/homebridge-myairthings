@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.2](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.1...v1.3.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* do not show a reading that Airthings never sent as 0, normal or good ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* keep accessories when one device list leaves a monitor out ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* keep the accessories of an account whose device list is empty ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* keep updating a monitor that Airthings lists without its sensors ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* mark a service inactive while it shows a number that the latest sample did not have ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* show No Response for a reading older than 24 hours ([#53](https://github.com/tbaur/homebridge-myairthings/issues/53)) ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+* show No Response, and keep every service, when what was stored for an accessory cannot be read ([9cc6962](https://github.com/tbaur/homebridge-myairthings/commit/9cc69624add787846366fd72986d1a4d1b9da251))
+
 ## [1.3.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.0...v1.3.1) (2026-12-20)
 
 
