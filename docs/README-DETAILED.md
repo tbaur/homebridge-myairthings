@@ -159,7 +159,7 @@ Values from Airthings, such as monitor names, are cleaned before they are logged
 
 ## PagerDuty
 
-The plugin can page through [homebridge-pagerduty](https://github.com/tbaur/homebridge-pagerduty).
+The plugin can page through [homebridge-pagerduty](https://github.com/tbaur/homebridge-pagerduty). It is off until you turn it on, and it needs Node 22.13 or later. On an older Node 22 the plugin logs one warning and runs without it.
 
 1. Turn on **Send Signals to PagerDuty** (`pagerdutySignals`) in this plugin's settings, and restart Homebridge.
 2. In homebridge-pagerduty's settings, allow homebridge-myairthings to page, and restart Homebridge again. [Let a plugin page](https://github.com/tbaur/homebridge-pagerduty/blob/main/docs/SIGNALS.md#let-a-plugin-page) explains the options.

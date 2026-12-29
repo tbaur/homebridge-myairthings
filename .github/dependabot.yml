@@ -22,7 +22,7 @@ updates:
       # ts-jest still import. Language-identical to 6; stay until 7.1.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # @types/node tracks the engines floor (22.13). Raise it with `engines`.
+      # @types/node tracks the oldest Node line in `engines`. Raise it with `engines`.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:

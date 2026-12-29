@@ -67,7 +67,7 @@ npx tsc --noEmit -p tsconfig.test.json # type-check src and tests
 npm test                               # build, then jest with coverage
 ```
 
-Coverage thresholds are in `jest.config.js`. CI runs these commands on every Node line in `engines`, plus the oldest allowed 22.x release, which is the first one where `node:sqlite` loads without a flag.
+Coverage thresholds are in `jest.config.js`. CI runs these commands on every Node line in `engines`, plus 22.13.0, the first 22.x release where `node:sqlite` loads without a flag. On an older 22.x the PagerDuty signals turn themselves off. The linter and the tests need a newer 22.x than the plugin does.
 
 ## Try it
 
