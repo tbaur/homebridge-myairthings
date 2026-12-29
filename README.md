@@ -7,7 +7,7 @@
 [![Homebridge](https://img.shields.io/badge/homebridge-2.x-purple)](https://homebridge.io)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Every monitor on your Airthings account becomes one air-quality accessory. On a monitor that measures radon, the tile says Good, Fair, or Poor from the radon level, rated the same way as the Airthings app.
+**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Each monitor on your Airthings account becomes its own air-quality accessory. On a monitor that measures radon, the tile says Good, Fair, or Poor from the radon level, rated the same way as the Airthings app.
 
 ## Features
 
