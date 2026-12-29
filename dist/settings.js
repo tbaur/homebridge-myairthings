@@ -11,7 +11,7 @@
  * policy for this plugin.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.EXPIRED_AFTER_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.THRESHOLDS_BUDGET_RESERVE = exports.THRESHOLDS_PASS_MS = exports.THRESHOLDS_RETRY_MS = exports.THRESHOLDS_REFRESH_MS = exports.LISTS_BEFORE_REMOVAL = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.EXPIRED_AFTER_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.THRESHOLDS_BUDGET_RESERVE = exports.THRESHOLDS_PASS_MS = exports.THRESHOLDS_RETRY_MS = exports.THRESHOLDS_REFRESH_MS = exports.LISTS_BEFORE_REMOVAL = exports.DEVICE_LIST_MAX_AGE_MS = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
 exports.readPluginVersion = readPluginVersion;
 /** npm package name. Must match `package.json` `name`. */
 exports.PLUGIN_NAME = 'homebridge-myairthings';
@@ -56,6 +56,12 @@ exports.MIN_REFRESH_SEC = 60;
 exports.MAX_REFRESH_SEC = 3_600;
 /** How many successful polls between device-list refreshes. */
 exports.DEVICE_LIST_EVERY = 6;
+/**
+ * Age at which the device list is read again, however few polls there were. At
+ * one poll an hour, six polls let a monitor that had left the account go stale
+ * first, and that opened a page for it.
+ */
+exports.DEVICE_LIST_MAX_AGE_MS = 30 * 60_000;
 /**
  * Complete device lists in a row that must leave a monitor out before its
  * accessory is removed. Removal loses the room and the automations, and one

@@ -22,6 +22,7 @@ import { hasPublishableSensor, planFor, unknownSensorNames } from './readings/pl
 import { deviceThresholds, ratedSensors, sameThresholds } from './readings/thresholds'
 import {
   DEVICE_LIST_EVERY,
+  DEVICE_LIST_MAX_AGE_MS,
   FAILURES_BEFORE_STALE,
   THRESHOLDS_BUDGET_RESERVE,
   THRESHOLDS_PASS_MS,
@@ -74,6 +75,7 @@ interface SessionOptions {
 /** Polls Airthings and turns failures into a wait, not a tight loop. */
 export class CloudSession {
   private devices: ListedDevice[] | undefined
+  private listReadAt = 0
   private polls = 0
   /**
    * A complete device list was read, but no poll has completed with it yet.
@@ -125,18 +127,24 @@ export class CloudSession {
     }
   }
 
+  private isListDue(): boolean {
+    return this.polls % DEVICE_LIST_EVERY === 0 || this.now() - this.listReadAt >= DEVICE_LIST_MAX_AGE_MS
+  }
+
   private async load(): Promise<CloudView> {
-    if (this.devices === undefined || this.polls % DEVICE_LIST_EVERY === 0) {
+    if (this.devices === undefined || this.isListDue()) {
       try {
         const listed = this.retainSensors(await this.options.client.listDevices())
         this.devices = dedupe(listed, this.options.log)
         this.listUnreported = this.options.client.deviceListComplete?.() ?? true
         this.polls = 0
+        this.listReadAt = this.now()
       } catch (error) {
         if (error instanceof NoAccountsError && this.devices !== undefined) {
           // This poll stops before samples. The remembered device list stays.
           // polls = 1 keeps the later sample cadence, and the account list is tried again on that cadence.
           this.polls = 1
+          this.listReadAt = this.now()
         }
         throw error
       }
