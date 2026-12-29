@@ -79,7 +79,7 @@ class ReadingReporter {
         const before = previous === undefined ? 'unknown' : earlierQuality(previous, input);
         const quality = measured === 'unknown' ? before : measured;
         if (previous !== undefined && measured !== 'unknown' && measured !== before) {
-            const cause = (0, quality_1.qualityCause)(input.plan, reading, previous.reading, input.thresholds);
+            const cause = (0, quality_1.qualityCause)(reading, previous.reading, input.thresholds);
             lines.push(`${name}: Air ${before} → ${measured}${cause === undefined ? '' : ` (${cause})`}`);
         }
         let co2High = previous?.co2High ?? false;

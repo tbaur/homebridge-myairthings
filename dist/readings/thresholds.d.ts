@@ -11,12 +11,14 @@
  * a range and a reading are always compared in the same unit.
  */
 import type { DeviceThresholds, RatedSensor, Rating, RatingRange, SensorThresholds } from '../types';
+/** Airthings' published defaults, for a monitor whose own ranges have not been read. It publishes none for PM1. */
+export declare const DEFAULT_RANGES: DeviceThresholds;
 /**
- * The ranges for the sensors that can set the tile, in this plugin's units.
+ * The ranges for the sensors that count for the tile, in this plugin's units.
  *
- * A sensor in a unit that is not converted is left out, and so is a range
- * with a rating other than good, fair, or poor. A value they would have
- * rated uses the built-in bands.
+ * A range with a rating other than good, fair, or poor is left out, so its
+ * values have no rating. A sensor in a unit that is not converted gets the
+ * default ranges, or it would not count at all.
  */
 export declare function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThresholds;
 /** The rating of a value, or undefined when no range holds it. */

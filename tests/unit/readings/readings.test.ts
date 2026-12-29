@@ -40,26 +40,40 @@ describe('sensor plan', () => {
 })
 
 describe('air quality', () => {
-  const plus = plan(['radonShortTermAvg', 'co2', 'voc', 'pm25', 'humidity'])
-  const radon = plan(['radonShortTermAvg', 'humidity'])
-  const noRadon = plan(['co2', 'voc'])
+  const plus = plan(['radonShortTermAvg', 'co2', 'voc', 'pm25', 'humidity', 'temp'])
+  const clean = { active: true, radonShortBq: 40, co2Ppm: 500, pm25Micrograms: 3, vocPpb: 100, humidityPercent: 45, temperatureC: 21 }
 
-  it('uses radon alone when the monitor has a radon sensor', () => {
-    const reading = { active: true, radonShortBq: 40, co2Ppm: 2000, vocPpb: 3000, humidityPercent: 10 }
-
-    expect(airQuality(plus, reading)).toBe('good')
-    expect(airQuality(radon, reading)).toBe('good')
-    expect(airQuality(plus, { active: true, radonShortBq: 120 })).toBe('fair')
-    expect(airQuality(plus, { active: true, radonShortBq: 150 })).toBe('poor')
+  it('is the worst rating of all readings, whichever sensor it comes from', () => {
+    expect(airQuality(plus, clean)).toBe('good')
+    expect(airQuality(plus, { ...clean, pm25Micrograms: 180 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, co2Ppm: 900 })).toBe('fair')
+    expect(airQuality(plus, { ...clean, vocPpb: 3000 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, radonShortBq: 120 })).toBe('fair')
+    expect(airQuality(plus, { ...clean, radonShortBq: 150 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, radonShortBq: undefined, radonLongBq: 150 })).toBe('poor')
   })
 
-  it('stays unknown when radon has not arrived yet', () => {
-    expect(airQuality(plus, { active: true, co2Ppm: 2000 })).toBe('unknown')
+  it.each([[24, 'poor'], [25, 'fair'], [30, 'good'], [59, 'good'], [60, 'fair'], [70, 'poor']])('rates %d%% humidity as %s', (humidityPercent, level) => {
+    expect(airQuality(plus, { ...clean, humidityPercent })).toBe(level)
   })
 
-  it('uses the worst pollutant when the monitor has no radon', () => {
-    expect(airQuality(noRadon, { active: true, co2Ppm: 500, vocPpb: 300 })).toBe('fair')
-    expect(airQuality(noRadon, { active: true })).toBe('unknown')
+  it('leaves temperature, light, and sound out, as Airthings does', () => {
+    expect(airQuality(plus, { ...clean, temperatureC: 35, lux: 5000, soundDb: 100 })).toBe('good')
+    expect(airQuality(plus, { active: true, temperatureC: 21, lux: 50, soundDb: 30 })).toBe('unknown')
+  })
+
+  it('is not good while a rated sensor of the monitor is missing, but a bad reading counts', () => {
+    expect(airQuality(plus, { ...clean, pm25Micrograms: undefined })).toBe('unknown')
+    expect(airQuality(plus, { ...clean, radonShortBq: undefined })).toBe('unknown')
+    expect(airQuality(plus, { ...clean, temperatureC: undefined })).toBe('good')
+    expect(airQuality(plus, { active: true, co2Ppm: 900 })).toBe('fair')
+    expect(airQuality(plus, { active: true, humidityPercent: 20 })).toBe('poor')
+  })
+
+  it('rates a monitor by the sensors it has', () => {
+    expect(airQuality(plan(['co2', 'voc']), { active: true, co2Ppm: 500, vocPpb: 100 })).toBe('good')
+    expect(airQuality(plan(['radonShortTermAvg', 'temp']), { active: true, radonShortBq: 40, temperatureC: 21 })).toBe('good')
+    expect(airQuality(plan(['temp']), { active: true, temperatureC: 21 })).toBe('unknown')
   })
 })
 

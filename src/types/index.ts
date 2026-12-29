@@ -220,10 +220,10 @@ export type AirQualityWord = 'unknown' | 'good' | 'fair' | 'poor'
 /** A rating Airthings gives a value. */
 export type Rating = Exclude<AirQualityWord, 'unknown'>
 
-/** The readings that can set the tile. */
-export type RatedSensor = 'radon' | 'co2' | 'pm25' | 'voc'
+/** The readings that count for the tile. Airthings leaves temperature, light, and sound out of a monitor's color. */
+export type RatedSensor = 'radon' | 'co2' | 'pm25' | 'pm1' | 'voc' | 'humidity'
 
-/** One range in this plugin's units: Bq/m³, ppm, µg/m³, and ppb. `from` is inclusive and `to` exclusive. */
+/** One range in this plugin's units: Bq/m³, ppm, µg/m³, ppb, and percent. `from` is inclusive and `to` exclusive. */
 export interface RatingRange {
   from?: number
   to?: number
@@ -231,7 +231,7 @@ export interface RatingRange {
 }
 
 /**
- * The ranges the Airthings app rates a monitor's readings with. A sensor
- * with no entry, or a value outside every range, uses the built-in bands.
+ * The ranges the Airthings app rates a monitor's readings with. As in the app,
+ * a sensor with no entry, or a value outside every range, has no rating.
  */
 export type DeviceThresholds = Partial<Record<RatedSensor, readonly RatingRange[]>>

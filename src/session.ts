@@ -451,10 +451,10 @@ function thresholdRetryMs(error: unknown): number {
   return lasting ? THRESHOLDS_REFRESH_MS : THRESHOLDS_RETRY_MS
 }
 
-/** True when the device has a sensor that can set the tile, so its ranges are worth a request. */
+/** True when the device has a sensor that counts for the tile, so its ranges are worth a request. */
 function ratesTile(device: ListedDevice): boolean {
   const plan = planFor(device.sensors)
-  return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.voc
+  return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.pm1 || plan.voc || plan.humidity
 }
 
 function deviceLabel(device: ListedDevice): string {

@@ -344,7 +344,7 @@ describe('CloudSession rating ranges', () => {
     serialNumber: '2930000001',
     apiSerialNumber: '2930000001',
     name: 'Zone Two',
-    sensors: ['temp', 'humidity'],
+    sensors: ['temp', 'pressure'],
   }
 
   function session(listThresholds: jest.Mock, options: { now?: () => number, devices?: ListedDevice[], budget?: number } = {}) {

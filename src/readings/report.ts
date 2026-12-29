@@ -135,7 +135,7 @@ export class ReadingReporter {
     const before = previous === undefined ? 'unknown' : earlierQuality(previous, input)
     const quality = measured === 'unknown' ? before : measured
     if (previous !== undefined && measured !== 'unknown' && measured !== before) {
-      const cause = qualityCause(input.plan, reading, previous.reading, input.thresholds)
+      const cause = qualityCause(reading, previous.reading, input.thresholds)
       lines.push(`${name}: Air ${before} → ${measured}${cause === undefined ? '' : ` (${cause})`}`)
     }
 

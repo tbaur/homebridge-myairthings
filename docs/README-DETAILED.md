@@ -36,7 +36,7 @@ The accessory name is the monitor's name in the Airthings app, and the plugin up
 
 | Reading | Apple Home | Eve |
 | --- | --- | --- |
-| Radon, short and long term | Sets the tile word | Bq/m³ |
+| Radon, short and long term | Not shown, but counts for the tile | Bq/m³ |
 | Temperature, humidity | Own services | Same |
 | CO₂ | Carbon dioxide service | Same |
 | PM2.5 | On the Air Quality service | Same |
@@ -60,11 +60,13 @@ Readings that HomeKit does not define are custom characteristics:
 
 ## Air quality tile
 
-On a monitor that measures radon, the tile rates radon: the short-term average, or the long-term average when the sample has no short-term value. A monitor with no radon sensor uses the worst rating of CO₂, PM2.5, and VOC. Humidity does not change the tile. When the sample has none of these readings, the tile is Unknown.
+The tile matches the color that Airthings gives the monitor: Good is green, Fair is yellow, and Poor is red. As there, the worst reading decides. Radon, CO₂, VOC, PM2.5, PM1, and humidity count, as far as the monitor measures them. So smoke from a wildfire turns the tile to Poor although radon is low, and very dry air turns it to Fair. Temperature, light, and sound do not count, because Airthings leaves them out too.
 
-Each reading is rated with the ranges the Airthings app uses for that monitor, so the tile agrees with the app. Those are the thresholds you set for the monitor in the app or, where you set none, Airthings' defaults, which can depend on your country. A change in the app reaches the tile within six hours, or at the next restart.
+Radon is the short-term average, or the long-term average when the sample has no short-term value.
 
-Until the plugin has read a monitor's ranges, and for a value that no range covers, the tile uses these built-in bands:
+Each reading is rated with the ranges the Airthings app uses for that monitor. Those are the thresholds you set for the monitor in the app or, where you set none, Airthings' defaults, which can depend on your country. A value that none of those ranges covers has no rating and does not count. A change in the app reaches the tile within six hours, or at the next restart.
+
+Until the plugin has read a monitor's ranges, the tile uses Airthings' published defaults:
 
 | Reading | Good | Fair | Poor |
 | --- | --- | --- | --- |
@@ -72,6 +74,11 @@ Until the plugin has read a monitor's ranges, and for a value that no range cove
 | CO₂ | under 800 ppm | 800 up to 1000 | 1000 and above |
 | PM2.5 | under 10 µg/m³ | 10 up to 25 | 25 and above |
 | VOC | under 250 ppb | 250 up to 2000 | 2000 and above |
+| Humidity | 30% up to 60% | 25% up to 30%, or 60% up to 70% | under 25%, or 70% and above |
+
+A bad reading always counts, but the tile is Good only when no rated sensor is missing from the sample. A sensor that is missing could be the bad one, so the tile is then Unknown. A new monitor needs some hours for its first radon value.
+
+The log line for a change of the tile names the reading that caused it.
 
 The ranges are kept with the accessory, so a restart, or a failed read of the ranges, does not change the tile.
 
@@ -85,7 +92,7 @@ A sample older than 24 hours is not shown: every sensor of that monitor shows No
 
 A poll that returns no sample for a monitor changes nothing: the last sample stays, and its age still decides. After three polls in a row that could not reach Airthings, or three in a row that Airthings rejected, every monitor goes inactive. The next good poll makes them active again.
 
-When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still rates the readings that the new sample has. A temperature, humidity, carbon dioxide, light or battery sensor whose own number is older than 24 hours shows No Response, while the others go on. A number on the Air Quality service stays, inactive, so that one failed sensor does not hide the rating.
+When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still shows a bad reading that the new sample has, and is Unknown otherwise. A temperature, humidity, carbon dioxide, light or battery sensor whose own number is older than 24 hours shows No Response, while the others go on. A number on the Air Quality service stays, inactive, so that one failed sensor does not hide a bad rating.
 
 A restart changes none of this. The plugin keeps each monitor's last sample with its accessory, and when each number was measured, and those ages decide. A number whose age is not known shows No Response. If what was stored for an accessory cannot be read, the accessory shows No Response until Airthings answers.
 
