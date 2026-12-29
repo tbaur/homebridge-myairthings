@@ -479,9 +479,9 @@ describe('MonitorAccessory', () => {
       expect(device.getService(Service.CarbonDioxideSensor)).toBeDefined()
     })
 
-    it('keeps a service whose old number has no known age', async () => {
+    it.each([21, 0])('keeps a temperature of %i whose age is not known', async (celsius) => {
       const monitor = build()
-      device.addService(Service.TemperatureSensor).updateCharacteristic(Characteristic.CurrentTemperature, 21)
+      device.addService(Service.TemperatureSensor).updateCharacteristic(Characteristic.CurrentTemperature, celsius)
       monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ temperatureC: undefined }) })
 
       const [, temperature] = await reads()

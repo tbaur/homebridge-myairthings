@@ -23,6 +23,12 @@ const redact_1 = require("../utils/redact");
 const plan_1 = require("../readings/plan");
 /** The lowest light level that HomeKit accepts, and the one it starts at. */
 const DARKEST_LUX = 0.0001;
+/**
+ * Numbers that are never really 0, so a 0 on an accessory says that no sample
+ * gave it one. A dark room, 0 °C and an empty battery are real, and removing
+ * the service for one would cost the user its automations.
+ */
+const NEVER_ZERO = new Set(['co2Ppm', 'humidityPercent']);
 /** HomeKit accessory for a single monitor. */
 class MonitorAccessory extends base_accessory_1.BaseAccessory {
     plan = (0, plan_1.planFor)([]);
@@ -157,7 +163,10 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (this.reading[field] !== undefined) {
             this.times.measuredAt[field] = this.sampleTime();
         }
-        else if (this.sampled && this.times.measuredAt[field] === undefined && readNumber(service, characteristic) === undefined) {
+        else if (this.sampled
+            && NEVER_ZERO.has(field)
+            && this.times.measuredAt[field] === undefined
+            && readNumber(service, characteristic) === undefined) {
             // No sample ever gave it a number. An earlier version added the service
             // as soon as the device list named the sensor. It comes back with a value.
             this.accessory.removeService(service);
