@@ -111,6 +111,15 @@ export const MAX_SENSOR_PAGES = 5
 /** A reading older than this is inactive. Radon itself updates about hourly. */
 export const STALE_AFTER_MS = 3 * 60 * 60_000
 
+/**
+ * A reading older than this is not shown at all: it answers No Response.
+ *
+ * Between this and {@link STALE_AFTER_MS} the last number stays, marked
+ * inactive. The Home app hardly shows that mark, so without this limit an old
+ * "good" rating would look current for as long as an outage lasts.
+ */
+export const EXPIRED_AFTER_MS = 24 * 60 * 60_000
+
 /** How far in the future a timestamp may be and still count as fresh. */
 export const FUTURE_SKEW_MS = 5 * 60_000
 

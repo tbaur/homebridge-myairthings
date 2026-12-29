@@ -11,7 +11,7 @@
  * policy for this plugin.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.THRESHOLDS_BUDGET_RESERVE = exports.THRESHOLDS_PASS_MS = exports.THRESHOLDS_RETRY_MS = exports.THRESHOLDS_REFRESH_MS = exports.LISTS_BEFORE_REMOVAL = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_DIAGNOSTICS_INTERVAL_SEC = exports.MIN_DIAGNOSTICS_INTERVAL_SEC = exports.MAX_RATE_LIMIT_WAIT_MS = exports.DEFAULT_RATE_LIMIT_WAIT_MS = exports.FAILURES_BEFORE_STALE = exports.LOW_BATTERY_PERCENT = exports.MAX_CO2_DETECTED_PPM = exports.MIN_CO2_DETECTED_PPM = exports.DEFAULT_CO2_DETECTED_PPM = exports.MAX_RESPONSE_BYTES = exports.REQUEST_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.FUTURE_SKEW_MS = exports.EXPIRED_AFTER_MS = exports.STALE_AFTER_MS = exports.MAX_SENSOR_PAGES = exports.THRESHOLDS_BUDGET_RESERVE = exports.THRESHOLDS_PASS_MS = exports.THRESHOLDS_RETRY_MS = exports.THRESHOLDS_REFRESH_MS = exports.LISTS_BEFORE_REMOVAL = exports.DEVICE_LIST_EVERY = exports.MAX_REFRESH_SEC = exports.MIN_REFRESH_SEC = exports.DEFAULT_REFRESH_SEC = exports.API_ORIGIN = exports.TOKEN_SCOPE = exports.TOKEN_URL = exports.MAX_LOG_FIELD_LENGTH = exports.MAX_NAME_LENGTH = exports.UNKNOWN_PLUGIN_VERSION = exports.MANUFACTURER = exports.UUID_PREFIX = exports.DEFAULT_NAME = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
 exports.readPluginVersion = readPluginVersion;
 /** npm package name. Must match `package.json` `name`. */
 exports.PLUGIN_NAME = 'homebridge-myairthings';
@@ -89,6 +89,14 @@ exports.THRESHOLDS_BUDGET_RESERVE = 10;
 exports.MAX_SENSOR_PAGES = 5;
 /** A reading older than this is inactive. Radon itself updates about hourly. */
 exports.STALE_AFTER_MS = 3 * 60 * 60_000;
+/**
+ * A reading older than this is not shown at all: it answers No Response.
+ *
+ * Between this and {@link STALE_AFTER_MS} the last number stays, marked
+ * inactive. The Home app hardly shows that mark, so without this limit an old
+ * "good" rating would look current for as long as an outage lasts.
+ */
+exports.EXPIRED_AFTER_MS = 24 * 60 * 60_000;
 /** How far in the future a timestamp may be and still count as fresh. */
 exports.FUTURE_SKEW_MS = 5 * 60_000;
 /** Connect deadline. An unreachable host fails quickly. */

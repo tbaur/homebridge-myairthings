@@ -35,6 +35,12 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     serialNumber;
     staleTimer;
     inactiveLogged = false;
+    expiredLogged = false;
+    startedAt = Date.now();
+    /** When the latest sample arrived. Stands in for a timestamp that is missing or ahead of this clock. */
+    arrivedAt = this.startedAt;
+    /** When the number that a service is there for was measured, for the services with one such number. */
+    measuredAt = new Map();
     constructor(init) {
         super(init);
         this.serialNumber = init.serialNumber;
@@ -45,6 +51,9 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         this.plan = (0, plan_1.planFor)(update.sensors);
         this.reading = update.reading;
         this.sampled = update.sampled === true;
+        if (this.sampled) {
+            this.arrivedAt = Date.now();
+        }
         this.thresholds = update.thresholds;
         this.services = (0, layout_1.arrangeServices)({
             hap: this.host.hap,
@@ -63,6 +72,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         else {
             this.noteInactive((0, sample_1.inactiveReason)(this.reading.recordedAt, Date.now()) ?? 'sample older than three hours');
         }
+        this.noteExpired();
     }
     /** Stop the stale timer. The accessory is about to be removed or replaced. */
     release() {
@@ -76,6 +86,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             this.publishAll();
         }
         this.noteInactive(reason);
+        this.noteExpired();
     }
     /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
     heldReading(now) {
@@ -114,6 +125,36 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         this.inactiveLogged = true;
         this.host.log.info(`${(0, redact_1.forLog)(this.displayName)} inactive: ${reason}`);
     }
+    noteExpired() {
+        if (!this.isExpired(this.sampleTime())) {
+            this.expiredLogged = false;
+        }
+        else if (!this.expiredLogged) {
+            this.expiredLogged = true;
+            this.host.log.info(`${(0, redact_1.forLog)(this.displayName)} shows No Response: no sample from the last 24 hours`);
+        }
+    }
+    /** When the latest sample was measured, or when it arrived if it does not say. */
+    sampleTime() {
+        const { recordedAt } = this.reading;
+        return recordedAt === undefined ? this.arrivedAt : Math.min(recordedAt, this.arrivedAt);
+    }
+    isExpired(measuredAt) {
+        return Date.now() - measuredAt > settings_1.EXPIRED_AFTER_MS;
+    }
+    /**
+     * Remember how old a service's number is. It keeps its age while later
+     * samples come without it, such as after one sensor failed. A number from
+     * before a restart whose age is not known counts from the restart.
+     */
+    noteMeasured(service, isInSample) {
+        if (isInSample) {
+            this.measuredAt.set(service, this.sampleTime());
+        }
+        else if (!this.measuredAt.has(service)) {
+            this.measuredAt.set(service, this.startedAt);
+        }
+    }
     clearStaleTimer() {
         if (this.staleTimer !== undefined) {
             clearTimeout(this.staleTimer);
@@ -132,6 +173,8 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         this.publishCarbonDioxide(services.carbonDioxide);
         this.publishLight(services.light);
         this.publishBattery(services.battery);
+        // Again, because a service or a number may have been added just now.
+        this.answerReads();
     }
     /**
      * The tile and the numbers on it. The service is inactive while one of
@@ -174,6 +217,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (celsius !== undefined) {
             this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100));
         }
+        this.noteMeasured(service, celsius !== undefined);
         this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent);
     }
     publishHumidity(service) {
@@ -185,6 +229,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (percent !== undefined) {
             this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100));
         }
+        this.noteMeasured(service, percent !== undefined);
         this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined);
     }
     publishCarbonDioxide(service) {
@@ -200,6 +245,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             this.publish(service, Characteristic.CarbonDioxideDetected, detected);
             this.publish(service, Characteristic.CarbonDioxideLevel, clamp(ppm, 0, 100_000));
         }
+        this.noteMeasured(service, ppm !== undefined);
         this.publish(service, Characteristic.StatusActive, this.reading.active && ppm !== undefined);
     }
     publishLight(service) {
@@ -211,10 +257,15 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (lux !== undefined) {
             this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000));
         }
+        this.noteMeasured(service, lux !== undefined);
         this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined);
     }
     publishBattery(service) {
-        if (service === undefined || this.reading.batteryPercent === undefined) {
+        if (service === undefined) {
+            return;
+        }
+        this.noteMeasured(service, this.reading.batteryPercent !== undefined);
+        if (this.reading.batteryPercent === undefined) {
             return;
         }
         const { Characteristic } = this.host.hap;
@@ -282,15 +333,22 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         }
     }
     /**
-     * No Response while unavailable, and otherwise the last published value.
+     * No Response while unavailable or once the reading has expired, and
+     * otherwise the last published value.
      *
-     * The second case replaces the handler, and with the next read the failed
-     * status, of an accessory that was unavailable earlier in this run.
+     * Decided on each read, so an outage of any length needs no timer. The last
+     * case also replaces the handler, and with the next read the failed status,
+     * of an accessory that was unavailable earlier in this run.
      */
     answerReads() {
+        const information = this.host.hap.Service.AccessoryInformation.UUID;
         for (const service of this.accessory.services) {
+            const isReading = service.UUID !== information;
             for (const characteristic of service.characteristics) {
-                characteristic.onGet(() => this.unavailable ? this.noResponse() : characteristic.value);
+                characteristic.onGet(() => {
+                    const isOld = isReading && this.isExpired(this.measuredAt.get(service) ?? this.sampleTime());
+                    return this.unavailable || isOld ? this.noResponse() : characteristic.value;
+                });
             }
         }
     }

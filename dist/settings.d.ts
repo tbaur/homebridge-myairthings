@@ -85,6 +85,14 @@ export declare const THRESHOLDS_BUDGET_RESERVE = 10;
 export declare const MAX_SENSOR_PAGES = 5;
 /** A reading older than this is inactive. Radon itself updates about hourly. */
 export declare const STALE_AFTER_MS: number;
+/**
+ * A reading older than this is not shown at all: it answers No Response.
+ *
+ * Between this and {@link STALE_AFTER_MS} the last number stays, marked
+ * inactive. The Home app hardly shows that mark, so without this limit an old
+ * "good" rating would look current for as long as an outage lasts.
+ */
+export declare const EXPIRED_AFTER_MS: number;
 /** How far in the future a timestamp may be and still count as fresh. */
 export declare const FUTURE_SKEW_MS: number;
 /** Connect deadline. An unreachable host fails quickly. */

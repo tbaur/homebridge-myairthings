@@ -33,6 +33,12 @@ export declare class MonitorAccessory extends BaseAccessory {
     private readonly serialNumber;
     private staleTimer?;
     private inactiveLogged;
+    private expiredLogged;
+    private readonly startedAt;
+    /** When the latest sample arrived. Stands in for a timestamp that is missing or ahead of this clock. */
+    private arrivedAt;
+    /** When the number that a service is there for was measured, for the services with one such number. */
+    private readonly measuredAt;
     constructor(init: MonitorInit);
     /** Rebuild services to match the sensor list, then publish the reading. */
     sync(update: MonitorUpdate): void;
@@ -46,6 +52,16 @@ export declare class MonitorAccessory extends BaseAccessory {
     isLive(): boolean;
     private armStale;
     private noteInactive;
+    private noteExpired;
+    /** When the latest sample was measured, or when it arrived if it does not say. */
+    private sampleTime;
+    private isExpired;
+    /**
+     * Remember how old a service's number is. It keeps its age while later
+     * samples come without it, such as after one sensor failed. A number from
+     * before a restart whose age is not known counts from the restart.
+     */
+    private noteMeasured;
     private clearStaleTimer;
     private publishAll;
     /**
@@ -68,10 +84,12 @@ export declare class MonitorAccessory extends BaseAccessory {
     private publishNumber;
     private qualityValue;
     /**
-     * No Response while unavailable, and otherwise the last published value.
+     * No Response while unavailable or once the reading has expired, and
+     * otherwise the last published value.
      *
-     * The second case replaces the handler, and with the next read the failed
-     * status, of an accessory that was unavailable earlier in this run.
+     * Decided on each read, so an outage of any length needs no timer. The last
+     * case also replaces the handler, and with the next read the failed status,
+     * of an accessory that was unavailable earlier in this run.
      */
     private answerReads;
 }

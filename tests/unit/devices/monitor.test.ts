@@ -13,7 +13,7 @@ import type { API, HAP, Logging, PlatformAccessory } from 'homebridge'
 import { MOLD, PM1, PRESSURE, RADON_LONG, RADON_SHORT, SOUND, VOC_PPB } from '../../../src/devices/eve'
 import type { AccessoryHost } from '../../../src/devices/host'
 import { MonitorAccessory } from '../../../src/devices/monitor'
-import { STALE_AFTER_MS } from '../../../src/settings'
+import { EXPIRED_AFTER_MS, STALE_AFTER_MS } from '../../../src/settings'
 import type { NormalizedReading } from '../../../src/types'
 
 const SERIAL = '2960000001'
@@ -311,5 +311,106 @@ describe('MonitorAccessory', () => {
     const battery = device.getService(Service.Battery)
     expect(battery?.getCharacteristic(Characteristic.StatusLowBattery).value)
       .toBe(Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW)
+  })
+
+  describe('a reading older than 24 hours', () => {
+    const sensors = ['radonShortTermAvg', 'temp', 'co2']
+    let device: PlatformAccessory
+    let lines: string[]
+
+    function build(): MonitorAccessory {
+      const hap = { Service, Characteristic, Formats, Perms, uuid, HapStatusError, HAPStatus } as unknown as HAP
+      device = accessory()
+      lines = []
+      return new MonitorAccessory({
+        host: { ...host(expired, lines), hap, api: { hap } as unknown as API },
+        accessory: device,
+        displayName: 'Zone One',
+        model: 'View Plus',
+        serialNumber: SERIAL,
+        unavailable: false,
+      })
+    }
+
+    /** What HomeKit gets for the tile's rating, the temperature, the CO2 state and the battery. */
+    async function reads(): Promise<unknown[]> {
+      const asked = [
+        device.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality),
+        device.getService(Service.TemperatureSensor)?.getCharacteristic(Characteristic.CurrentTemperature),
+        device.getService(Service.CarbonDioxideSensor)?.getCharacteristic(Characteristic.CarbonDioxideDetected),
+        device.getService(Service.Battery)?.getCharacteristic(Characteristic.BatteryLevel),
+      ]
+      return Promise.all(asked.map(async (one) => one?.handleGetRequest().catch((status: unknown) => status)))
+    }
+
+    const live = [Characteristic.AirQuality.GOOD, 21, Characteristic.CarbonDioxideDetected.CO2_LEVELS_NORMAL, 9]
+    const none = Array.from({ length: 4 }, () => HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+
+    it('answers with No Response, and keeps the last numbers until then', async () => {
+      const recordedAt = Date.now()
+      build().sync({ sensors, battery: true, sampled: true, reading: reading({ recordedAt }) })
+      const outdated = await reads()
+
+      jest.setSystemTime(recordedAt + EXPIRED_AFTER_MS)
+      expect(await reads()).toEqual(outdated)
+      jest.setSystemTime(recordedAt + EXPIRED_AFTER_MS + 1)
+      expect(await reads()).toEqual(none)
+    })
+
+    it('answers again as soon as a new sample arrives', async () => {
+      const monitor = build()
+      monitor.sync({ sensors, battery: true, reading: reading({ active: false, recordedAt: Date.now() - EXPIRED_AFTER_MS - 1 }) })
+      expect(await reads()).toEqual(none)
+
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ recordedAt: Date.now() }) })
+      expect(await reads()).toEqual(live)
+    })
+
+    it('says so in the log once', () => {
+      const monitor = build()
+      const old = reading({ active: false, recordedAt: Date.now() - EXPIRED_AFTER_MS - 1 })
+      monitor.sync({ sensors, battery: true, reading: old })
+      monitor.markStale()
+      monitor.sync({ sensors, battery: true, reading: old })
+      expect(lines.filter((line) => line.includes('No Response'))).toEqual([
+        'info Zone One shows No Response: no sample from the last 24 hours',
+      ])
+    })
+
+    it.each<[string, number | undefined]>([
+      ['no timestamp', undefined],
+      ['a timestamp ahead of this clock', 7 * EXPIRED_AFTER_MS],
+    ])('counts from when the sample arrived when it has %s', async (_label, ahead) => {
+      const arrived = Date.now()
+      build().sync({
+        sensors,
+        battery: true,
+        sampled: true,
+        reading: reading({ active: false, recordedAt: ahead === undefined ? undefined : arrived + ahead }),
+      })
+      expect(await reads()).not.toEqual(none)
+      jest.setSystemTime(arrived + EXPIRED_AFTER_MS + 1)
+      expect(await reads()).toEqual(none)
+    })
+
+    it('applies to one sensor that stopped while the others still report', async () => {
+      const monitor = build()
+      const started = Date.now()
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ recordedAt: started }) })
+
+      jest.setSystemTime(started + EXPIRED_AFTER_MS + 1)
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ recordedAt: Date.now(), temperatureC: undefined }) })
+
+      const [quality, temperature, carbonDioxide, battery] = await reads()
+      expect(temperature).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      expect([quality, carbonDioxide, battery]).toEqual([live[0], live[2], live[3]])
+    })
+
+    it('does not touch the name, model or serial number', async () => {
+      build().sync({ sensors, battery: true, reading: reading({ active: false, recordedAt: Date.now() - EXPIRED_AFTER_MS - 1 }) })
+      const information = device.getService(Service.AccessoryInformation)
+      await expect(information?.getCharacteristic(Characteristic.SerialNumber).handleGetRequest()).resolves.toBe(SERIAL)
+      await expect(information?.getCharacteristic(Characteristic.Name).handleGetRequest()).resolves.toBe('Zone One')
+    })
   })
 })

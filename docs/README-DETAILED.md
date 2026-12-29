@@ -81,9 +81,11 @@ The ranges are kept with the accessory, so a restart, or a failed read of the ra
 
 A sample older than three hours is inactive: the sensors keep the last numbers and report that they are not active. The accessory changes at the three hour mark, without waiting for a poll. A sample with no timestamp, or one more than five minutes ahead of the Homebridge clock, is inactive too.
 
+A sample older than 24 hours is not shown: every sensor of that monitor shows No Response until a new sample arrives. The Home app hardly shows that a sensor is inactive, so an old rating would otherwise look current for as long as an outage lasts. A sample with no timestamp, or one ahead of the clock, counts from when it arrived.
+
 A poll that returns no sample for a monitor changes nothing: the last sample stays, and its age still decides. After three polls in a row that could not reach Airthings, or three in a row that Airthings rejected, every monitor goes inactive. The next good poll makes them active again.
 
-When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still rates the readings that the new sample has.
+When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still rates the readings that the new sample has. A temperature, humidity, carbon dioxide, light or battery sensor whose own number is older than 24 hours shows No Response, while the others go on. A number on the Air Quality service stays, inactive, so that one failed sensor does not hide the rating.
 
 A restart changes none of this. The plugin keeps each monitor's last sample with its accessory, and the age of that sample decides. If what was stored for an accessory cannot be read, the accessory shows No Response until Airthings answers.
 
@@ -132,6 +134,7 @@ Other lines:
 | `Airthings rejected the client credentials` | Once, when Airthings starts rejecting the client. |
 | `Airthings rate limit reached. Retry in 60s` | The hourly request budget is spent. The plugin waits and continues. |
 | `<name> inactive: <reason>` | Once, when a monitor goes inactive. |
+| `<name> shows No Response: no sample from the last 24 hours` | Once, at the first poll after a monitor's last sample is 24 hours old. |
 | `Airthings listed no monitors. …` | Once, when a device list is empty although there are accessories. They stay. |
 | `"<name>" shows No Response until Airthings answers: …` | At startup, when what was stored for an accessory cannot be read. |
 | `<name>: Radon 45 Bq/m³, CO2 612 ppm, 20.9°C, 41%, Air good, Battery 87%, sampled 2 min ago` | The first sample after startup, marked `(initial)`, then each time a reading moves more than a small step since the last line. A reading that moved shows both values, as in `CO2 612 → 845 ppm`. |
