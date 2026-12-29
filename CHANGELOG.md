@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.4.0...v1.4.1) (2026-12-29)
+
+
+### Documentation
+
+* show the Certified by Homebridge badge ([#63](https://github.com/tbaur/homebridge-myairthings/issues/63)) ([33a5a56](https://github.com/tbaur/homebridge-myairthings/commit/33a5a56294de299adbb23eb8fc82ff373339e41c))
+
 ## [1.4.0](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.3...v1.4.0) (2026-12-29)
 
 
