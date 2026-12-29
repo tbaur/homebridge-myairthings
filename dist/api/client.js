@@ -29,6 +29,7 @@ class AirthingsClient {
     notBefore = 0;
     budget;
     listComplete = false;
+    accountsWithoutDevices = [];
     abortController = new AbortController();
     constructor(options) {
         this.options = options;
@@ -43,6 +44,9 @@ class AirthingsClient {
     }
     deviceListComplete() {
         return this.listComplete;
+    }
+    emptyAccounts() {
+        return this.accountsWithoutDevices;
     }
     abort() {
         this.abortController.abort();
@@ -60,10 +64,14 @@ class AirthingsClient {
         }
         let complete = rejected === 0;
         const devices = [];
+        const empty = [];
         let received = 0;
         for (const account of accounts) {
             const parsed = (0, parse_1.parseDevices)((await this.authorized((0, urls_1.devicesUrl)(account.id), 'device list')).body);
             received += parsed.received;
+            if (parsed.received === 0) {
+                empty.push(account.id);
+            }
             for (const serial of parsed.rejected) {
                 this.options.log?.warn(rejectedDeviceLine(serial));
                 // A record without its serial can be any monitor. One with a serial
@@ -87,6 +95,7 @@ class AirthingsClient {
             throw new Error('Airthings device list could not be used');
         }
         this.listComplete = complete;
+        this.accountsWithoutDevices = empty;
         return devices;
     }
     async listSamples(accountIds) {

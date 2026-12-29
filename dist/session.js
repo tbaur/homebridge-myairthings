@@ -113,7 +113,7 @@ class CloudSession {
             deviceListFresh,
             ignored: batch.ignored,
             listedSerials: this.devices.map((device) => device.serialNumber),
-            listedAccounts: this.devices.map((device) => device.accountId),
+            emptyAccounts: this.options.client.emptyAccounts?.() ?? [],
             monitors: this.devices.flatMap((device) => publishable(device, batch.readings, this.thresholds.get(device.serialNumber)?.thresholds)),
         };
     }

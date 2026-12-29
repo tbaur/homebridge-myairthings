@@ -165,7 +165,7 @@ Each condition opens a PagerDuty alert while it is present and resolves it when 
 | `cloud-offline` | error | Three polls in a row could not reach Airthings |
 | `stale.<serial>` | warning | Airthings answers, but that monitor has no sample newer than three hours. The serial is lowercase |
 
-While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, its `stale.<serial>` page resolves when [its accessory is removed](#removal). A page for a monitor that has no accessory resolves with the next device list.
+While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, no page opens for it, and one that is already open resolves when [its accessory is removed](#removal). A page for a monitor that has no accessory resolves with the next device list.
 
 ## Troubleshooting
 

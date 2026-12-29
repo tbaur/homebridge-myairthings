@@ -803,13 +803,16 @@ describe('AirthingsPlatform', () => {
       api.emit('shutdown')
     })
 
-    it('never removes an accessory because one of two accounts has an empty list', async () => {
+    it.each([
+      ['keeps', 'its list is empty', true, []],
+      ['removes', 'it is no longer in the account list', false, ['Zone Two']],
+    ])('%s the accessory of a second account when %s', async (_verb, _label, isListed, expected) => {
       const SECOND = '00000000-0000-0000-0000-000000000002'
-      const second = { current: devices.splice(1) }
+      const second = { current: devices.splice(1), isListed: true }
       const current = transport.getMockImplementation()
       transport.mockImplementation(async (request) => {
         if (request.url.endsWith('/accounts')) {
-          return { status: 200, body: JSON.stringify({ accounts: [{ id: ACCOUNT }, { id: SECOND }] }), headers: {} }
+          return { status: 200, body: JSON.stringify({ accounts: [{ id: ACCOUNT }, ...second.isListed ? [{ id: SECOND }] : []] }), headers: {} }
         }
         if (request.url.includes(SECOND) && request.url.endsWith('/devices')) {
           return { status: 200, body: JSON.stringify({ devices: second.current }), headers: {} }
@@ -818,13 +821,14 @@ describe('AirthingsPlatform', () => {
       })
       const { api, nextList } = await start()
       second.current = []
+      second.isListed = isListed
       for (let list = 0; list < 5; list += 1) {
         await nextList()
       }
-      expect(removed).toHaveLength(0)
-      expect(lines.filter((line) => line.includes('listed no monitors'))).toEqual([
-        'warn Airthings listed no monitors for one account. 1 accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings',
-      ])
+      expect(removed.map((accessory) => accessory.displayName)).toEqual(expected)
+      expect(lines.filter((line) => line.includes('listed no monitors'))).toEqual(isListed
+        ? ['warn Airthings listed no monitors for one account. 1 accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings']
+        : [])
       api.emit('shutdown')
     })
 
@@ -981,6 +985,30 @@ describe('AirthingsPlatform', () => {
       } finally {
         jest.useRealTimers()
       }
+    })
+
+    it('is not taken from a service that an earlier version had marked inactive', async () => {
+      transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+      const cached = new TestAccessory('Zone Three', uuid.generate(`${UUID_PREFIX}${POLLUTION}`))
+      cached.context = {
+        serialNumber: POLLUTION,
+        deviceType: 'VIEW_POLLUTION',
+        sensors: ['temp', 'humidity'],
+        reportsBattery: false,
+        recordedAt: Date.now(),
+      }
+      cached.addService(Service.AirQualitySensor).updateCharacteristic(Characteristic.StatusActive, true)
+      const temperature = cached.addService(Service.TemperatureSensor)
+      temperature.updateCharacteristic(Characteristic.CurrentTemperature, 21).updateCharacteristic(Characteristic.StatusActive, false)
+      const humidity = cached.addService(Service.HumiditySensor)
+      humidity.updateCharacteristic(Characteristic.CurrentRelativeHumidity, 40).updateCharacteristic(Characteristic.StatusActive, true)
+      const { api, platform } = start(cached)
+      await platform.settled()
+
+      await expect(temperature.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest())
+        .rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      await expect(humidity.getCharacteristic(Characteristic.CurrentRelativeHumidity).handleGetRequest()).resolves.toBe(40)
+      api.emit('shutdown')
     })
 
     it('is not read from the zeros that an accessory of an earlier version holds', async () => {

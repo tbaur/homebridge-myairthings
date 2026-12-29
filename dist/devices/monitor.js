@@ -152,10 +152,15 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
      * samples come without it, such as after one sensor failed, and through a
      * restart.
      */
-    noteMeasured(service, field) {
+    noteMeasured(service, field, characteristic) {
         this.mainNumber.set(service, field);
         if (this.reading[field] !== undefined) {
             this.times.measuredAt[field] = this.sampleTime();
+        }
+        else if (this.sampled && this.times.measuredAt[field] === undefined && readNumber(service, characteristic) === undefined) {
+            // No sample ever gave it a number. An earlier version added the service
+            // as soon as the device list named the sensor. It comes back with a value.
+            this.accessory.removeService(service);
         }
     }
     clearStaleTimer() {
@@ -220,7 +225,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (celsius !== undefined) {
             this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100));
         }
-        this.noteMeasured(service, 'temperatureC');
+        this.noteMeasured(service, 'temperatureC', Characteristic.CurrentTemperature);
         this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent);
     }
     publishHumidity(service) {
@@ -232,7 +237,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (percent !== undefined) {
             this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100));
         }
-        this.noteMeasured(service, 'humidityPercent');
+        this.noteMeasured(service, 'humidityPercent', Characteristic.CurrentRelativeHumidity);
         this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined);
     }
     publishCarbonDioxide(service) {
@@ -248,7 +253,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             this.publish(service, Characteristic.CarbonDioxideDetected, detected);
             this.publish(service, Characteristic.CarbonDioxideLevel, clamp(ppm, 0, 100_000));
         }
-        this.noteMeasured(service, 'co2Ppm');
+        this.noteMeasured(service, 'co2Ppm', Characteristic.CarbonDioxideLevel);
         this.publish(service, Characteristic.StatusActive, this.reading.active && ppm !== undefined);
     }
     publishLight(service) {
@@ -260,18 +265,18 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (lux !== undefined) {
             this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000));
         }
-        this.noteMeasured(service, 'lux');
+        this.noteMeasured(service, 'lux', Characteristic.CurrentAmbientLightLevel);
         this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined);
     }
     publishBattery(service) {
         if (service === undefined) {
             return;
         }
-        this.noteMeasured(service, 'batteryPercent');
+        const { Characteristic } = this.host.hap;
+        this.noteMeasured(service, 'batteryPercent', Characteristic.BatteryLevel);
         if (this.reading.batteryPercent === undefined) {
             return;
         }
-        const { Characteristic } = this.host.hap;
         const level = Math.round(clamp(this.reading.batteryPercent, 0, 100));
         this.publish(service, Characteristic.BatteryLevel, level);
         this.publish(service, Characteristic.StatusLowBattery, level <= settings_1.LOW_BATTERY_PERCENT
@@ -372,10 +377,14 @@ function clamp(value, min, max) {
  */
 function readingFromAccessory(accessory, hap) {
     const air = accessory.getService(hap.Service.AirQualitySensor);
+    const isActive = (service) => service?.getCharacteristic(hap.Characteristic.StatusActive).value === true;
+    // A service that was inactive while the monitor was not shows a number that
+    // the last sample did not have.
+    const inLastSample = (service) => isActive(air) && !isActive(service) ? undefined : service;
     const temperature = accessory.getService(hap.Service.TemperatureSensor);
-    const humidity = accessory.getService(hap.Service.HumiditySensor);
-    const carbon = accessory.getService(hap.Service.CarbonDioxideSensor);
-    const light = accessory.getService(hap.Service.LightSensor);
+    const humidity = inLastSample(accessory.getService(hap.Service.HumiditySensor));
+    const carbon = inLastSample(accessory.getService(hap.Service.CarbonDioxideSensor));
+    const light = inLastSample(accessory.getService(hap.Service.LightSensor));
     const battery = accessory.getService(hap.Service.Battery);
     return {
         radonShortBq: readNumber(air, eve_1.RADON_SHORT),
@@ -387,7 +396,7 @@ function readingFromAccessory(accessory, hap) {
         pm25Micrograms: readNumber(air, hap.Characteristic.PM2_5Density),
         vocMicrograms: readNumber(air, hap.Characteristic.VOCDensity),
         pressureHpa: readNumber(temperature, eve_1.PRESSURE) ?? readNumber(air, eve_1.PRESSURE),
-        temperatureC: readNumber(temperature, hap.Characteristic.CurrentTemperature),
+        temperatureC: readNumber(inLastSample(temperature), hap.Characteristic.CurrentTemperature),
         humidityPercent: readNumber(humidity, hap.Characteristic.CurrentRelativeHumidity),
         co2Ppm: readNumber(carbon, hap.Characteristic.CarbonDioxideLevel),
         lux: readNumber(light, hap.Characteristic.CurrentAmbientLightLevel),

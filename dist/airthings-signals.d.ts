@@ -33,7 +33,13 @@ export interface SignalUpdate {
     authFailed: boolean;
     cloudOffline: boolean;
     monitors?: readonly StaleMonitor[];
-    /** Drop stale rows for serials absent from `monitors`. */
+    /**
+     * Monitors that still have an accessory, but that the device list left out.
+     * An open page for one stays, and none opens: it may have been removed on
+     * purpose.
+     */
+    unlisted?: readonly string[];
+    /** Drop stale rows for serials in neither `monitors` nor `unlisted`. */
     deviceListFresh: boolean;
 }
 /** `stale.<serial>`. The serial is lowercased so the store's name check accepts it. */
@@ -48,9 +54,10 @@ export declare function staleSummary(name: string, serialNumber: string): string
 export declare class AirthingsSignals {
     private readonly writer;
     private readonly summaries;
+    private unlisted;
     constructor(writer: SignalWriter);
     record(update: SignalUpdate): void;
-    /** Turn a known monitor's stale signal on. Does nothing while the account itself is the page. */
+    /** Turn a listed monitor's stale signal on. Does nothing while the account itself is the page. */
     expire(serial: string): void;
     /** Close the store. Does not clear a signal. */
     close(): void;

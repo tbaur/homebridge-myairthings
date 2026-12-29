@@ -152,8 +152,8 @@ export interface CloudView {
     monitors: readonly MonitorSnapshot[];
     /** Every serial in the device list, including ones this plugin does not publish. */
     listedSerials: readonly string[];
-    /** Every account that the device list has a monitor for. */
-    listedAccounts: readonly string[];
+    /** Every account whose device list was empty. */
+    emptyAccounts: readonly string[];
     /** True when this poll refreshed the device list and could read all of it, so a monitor that is absent was left out. */
     deviceListFresh: boolean;
     ignored: readonly string[];

@@ -259,19 +259,17 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
     if (!outcome.reportSignals) {
       return
     }
+    const { view } = outcome
+    const listed = new Set(view?.listedSerials)
+    const handlers = [...this.handlers.values()]
     this.signals.record({
       authFailed: outcome.authFailed,
       cloudOffline: outcome.cloudOffline,
-      // Every monitor that has an accessory. One that a device list left out
-      // keeps its page until its accessory goes: it may still be stale.
-      monitors: outcome.view === undefined
-        ? undefined
-        : [...this.handlers.values()].map((handler) => ({
-          serialNumber: handler.serialNumber,
-          name: handler.displayName,
-          fresh: handler.isLive(),
-        })),
-      deviceListFresh: outcome.view?.deviceListFresh ?? false,
+      monitors: view && handlers
+        .filter((handler) => listed.has(handler.serialNumber))
+        .map((handler) => ({ serialNumber: handler.serialNumber, name: handler.displayName, fresh: handler.isLive() })),
+      unlisted: handlers.map((handler) => handler.serialNumber).filter((serial) => !listed.has(serial)),
+      deviceListFresh: view?.deviceListFresh ?? false,
     })
   }
 
@@ -283,7 +281,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.omissions.delete(uuid)
     }
     if (view.deviceListFresh) {
-      this.removeMissing(listed, new Set(view.listedAccounts))
+      this.removeMissing(listed, new Set(view.emptyAccounts))
     }
     // The first device list names every accessory. After it, only a monitor
     // that joins the account is named.
@@ -390,13 +388,13 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   }
 
   /** Remove each accessory that enough complete device lists in a row have left out. */
-  private removeMissing(keep: ReadonlySet<string>, accounts: ReadonlySet<string>): void {
+  private removeMissing(keep: ReadonlySet<string>, emptyAccounts: ReadonlySet<string>): void {
     const missing = [...this.restored].filter(([uuid]) => !keep.has(uuid))
     // An empty list is not proof that every monitor is gone, for one account
     // or for all of them, and it would remove every accessory it has.
     const kept = missing.filter(([, accessory]) => {
       const accountId = parseAccessoryContext(accessory.context)?.accountId
-      return keep.size === 0 || (accountId !== undefined && !accounts.has(accountId))
+      return keep.size === 0 || (accountId !== undefined && emptyAccounts.has(accountId))
     })
     if (kept.length > 0 && !this.emptyListLogged) {
       this.log.warn(`Airthings listed no monitors${keep.size === 0 ? '' : ' for one account'}. ${kept.length} accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings`)

@@ -232,6 +232,22 @@ describe('AirthingsClient', () => {
     expect(api.deviceListComplete()).toBe(complete)
   })
 
+  it('names the accounts whose device list was empty', async () => {
+    const SECOND = '00000000-0000-0000-0000-000000000002'
+    const api = client((request) => {
+      if (request.url.endsWith('/token')) {
+        return json(200, { access_token: 'test-token', token_type: 'Bearer', expires_in: 3600 })
+      }
+      if (request.url.endsWith('/accounts')) {
+        return json(200, { accounts: [{ id: ACCOUNT }, { id: SECOND }] })
+      }
+      return json(200, { devices: request.url.includes(SECOND) ? [] : [{ serialNumber: '2960000001', name: 'Zone One', type: 'VIEW_PLUS', sensors: ['temp'] }] })
+    })
+
+    await api.listDevices()
+    expect(api.emptyAccounts()).toEqual([SECOND])
+  })
+
   it('retries once after a 401 and pages sensors', async () => {
     let devices = 0
     const api = client((request) => {

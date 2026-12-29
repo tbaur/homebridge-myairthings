@@ -55,6 +55,8 @@ export interface CloudClient {
   listDevices(): Promise<ListedDevice[]>
   /** False when the last device list had an account or a device that could not be identified. */
   deviceListComplete?(): boolean
+  /** The accounts that the last device list had no monitor for. */
+  emptyAccounts?(): readonly string[]
   listSamples(accountIds: readonly string[]): Promise<SampleBatch>
   /** One monitor's rating ranges. `serialNumber` is the serial as Airthings sent it. */
   listThresholds(accountId: string, serialNumber: string): Promise<SensorThresholds[]>
@@ -83,6 +85,7 @@ export class AirthingsClient implements CloudClient {
   private notBefore = 0
   private budget?: RateBudget
   private listComplete = false
+  private accountsWithoutDevices: readonly string[] = []
   private abortController = new AbortController()
 
   constructor(private readonly options: ClientOptions) {
@@ -102,6 +105,10 @@ export class AirthingsClient implements CloudClient {
     return this.listComplete
   }
 
+  emptyAccounts(): readonly string[] {
+    return this.accountsWithoutDevices
+  }
+
   abort(): void {
     this.abortController.abort()
     this.abortController = new AbortController()
@@ -119,10 +126,14 @@ export class AirthingsClient implements CloudClient {
     }
     let complete = rejected === 0
     const devices: ListedDevice[] = []
+    const empty: string[] = []
     let received = 0
     for (const account of accounts) {
       const parsed = parseDevices((await this.authorized(devicesUrl(account.id), 'device list')).body)
       received += parsed.received
+      if (parsed.received === 0) {
+        empty.push(account.id)
+      }
       for (const serial of parsed.rejected) {
         this.options.log?.warn(rejectedDeviceLine(serial))
         // A record without its serial can be any monitor. One with a serial
@@ -146,6 +157,7 @@ export class AirthingsClient implements CloudClient {
       throw new Error('Airthings device list could not be used')
     }
     this.listComplete = complete
+    this.accountsWithoutDevices = empty
     return devices
   }
 

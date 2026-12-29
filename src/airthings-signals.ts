@@ -48,7 +48,13 @@ export interface SignalUpdate {
   authFailed: boolean
   cloudOffline: boolean
   monitors?: readonly StaleMonitor[]
-  /** Drop stale rows for serials absent from `monitors`. */
+  /**
+   * Monitors that still have an accessory, but that the device list left out.
+   * An open page for one stays, and none opens: it may have been removed on
+   * purpose.
+   */
+  unlisted?: readonly string[]
+  /** Drop stale rows for serials in neither `monitors` nor `unlisted`. */
   deviceListFresh: boolean
 }
 
@@ -70,6 +76,7 @@ export function staleSummary(name: string, serialNumber: string): string {
  */
 export class AirthingsSignals {
   private readonly summaries = new Map<string, string>()
+  private unlisted: ReadonlySet<string> = new Set()
 
   constructor(private readonly writer: SignalWriter) {}
 
@@ -92,7 +99,8 @@ export class AirthingsSignals {
     if (update.monitors === undefined) {
       return
     }
-    const present = new Set<string>()
+    this.unlisted = new Set(update.unlisted)
+    const present = new Set<string>(this.unlisted)
     for (const monitor of update.monitors) {
       present.add(monitor.serialNumber)
       this.writeStale(monitor.serialNumber, monitor.name, !monitor.fresh)
@@ -106,21 +114,19 @@ export class AirthingsSignals {
         this.summaries.delete(serial)
       }
     }
-    // The loop above only knows monitors seen since launch. A monitor removed
-    // while Homebridge was down left its row in the store, and clearExcept
-    // resolves it. An empty list is not taken as proof that every monitor is gone.
-    if (present.size > 0) {
-      this.writer.clearExcept([
-        SIGNAL_AUTH_FAILED,
-        SIGNAL_CLOUD_OFFLINE,
-        ...[...present].map((serial) => staleSignalName(serial)),
-      ])
-    }
+    // The loop above only knows monitors seen since launch. One whose accessory
+    // was removed while Homebridge was down left its row in the store, and
+    // clearExcept resolves it.
+    this.writer.clearExcept([
+      SIGNAL_AUTH_FAILED,
+      SIGNAL_CLOUD_OFFLINE,
+      ...[...present].map((serial) => staleSignalName(serial)),
+    ])
   }
 
-  /** Turn a known monitor's stale signal on. Does nothing while the account itself is the page. */
+  /** Turn a listed monitor's stale signal on. Does nothing while the account itself is the page. */
   expire(serial: string): void {
-    if (!this.summaries.has(serial)) {
+    if (!this.summaries.has(serial) || this.unlisted.has(serial)) {
       return
     }
     this.writeStale(serial, '', true)

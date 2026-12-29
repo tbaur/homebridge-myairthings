@@ -471,6 +471,21 @@ describe('MonitorAccessory', () => {
       const [, temperature, carbonDioxide] = await reads()
       expect(carbonDioxide).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
       expect(temperature).toBe(21)
+
+      // A sample without it settles that it never had a value.
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ co2Ppm: undefined }) })
+      expect(device.getService(Service.CarbonDioxideSensor)).toBeUndefined()
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading() })
+      expect(device.getService(Service.CarbonDioxideSensor)).toBeDefined()
+    })
+
+    it('keeps a service whose old number has no known age', async () => {
+      const monitor = build()
+      device.addService(Service.TemperatureSensor).updateCharacteristic(Characteristic.CurrentTemperature, 21)
+      monitor.sync({ sensors, battery: true, sampled: true, reading: reading({ temperatureC: undefined }) })
+
+      const [, temperature] = await reads()
+      expect(temperature).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
     })
 
     it('does not touch the name, model or serial number', async () => {
