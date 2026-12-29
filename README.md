@@ -3,7 +3,7 @@
 [![Tests](https://github.com/tbaur/homebridge-myairthings/actions/workflows/test.yml/badge.svg)](https://github.com/tbaur/homebridge-myairthings/actions/workflows/test.yml)
 [![npm version](https://img.shields.io/npm/v/homebridge-myairthings?style=flat-square)](https://www.npmjs.com/package/homebridge-myairthings)
 [![npm downloads](https://img.shields.io/npm/dt/homebridge-myairthings?label=downloads&style=flat-square)](https://www.npmjs.com/package/homebridge-myairthings)
-[![Node.js](https://img.shields.io/badge/node-22.13%20%7C%7C%2024%20%7C%7C%2026-green)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/node-22%20%7C%7C%2024%20%7C%7C%2026-green)](https://nodejs.org)
 [![certified-by-homebridge](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/homebridge/plugins/latest/assets/badges/homebridge-myairthings.json&style=flat)](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge)
 [![Homebridge](https://img.shields.io/badge/homebridge-2.x-purple)](https://homebridge.io)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -44,7 +44,7 @@
 ## Requirements
 
 - Homebridge 2
-- Node.js 22.13 or later on 22, or Node.js 24 or 26
+- Node.js 22, 24 or 26. The optional PagerDuty alerts need 22.13 or later. On an older 22 the plugin still runs, without them
 - An Airthings account with a consumer API client
 
 ## Out of scope

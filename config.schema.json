@@ -68,7 +68,7 @@
         "title": "Send Signals to PagerDuty",
         "type": "boolean",
         "default": false,
-        "description": "Write this plugin's alert conditions to homebridge-pagerduty's signal store. Then allow homebridge-myairthings to page in homebridge-pagerduty's settings."
+        "description": "Write this plugin's alert conditions to homebridge-pagerduty's signal store. Then allow homebridge-myairthings to page in homebridge-pagerduty's settings. Needs Node 22.13 or later."
       }
     }
   },

@@ -115,6 +115,8 @@ describe('package.json', () => {
   it('is a Homebridge plugin with no runtime dependencies', () => {
     expect(manifest.keywords).toEqual(expect.arrayContaining(['homebridge-plugin']))
     expect(manifest.engines?.homebridge).toBe('^2.0.0')
+    // Every 22.x: only the optional PagerDuty signals need 22.13, and they turn themselves off without it.
+    expect(manifest.engines?.node).toBe('^22 || ^24 || ^26')
     expect(manifest.dependencies).toBeUndefined()
     expect(manifest.files).toEqual(expect.arrayContaining(['dist/**/*', 'config.schema.json']))
   })
