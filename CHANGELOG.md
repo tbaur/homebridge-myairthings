@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.2...v1.3.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* do not page for a removed monitor when polls are far apart ([#55](https://github.com/tbaur/homebridge-myairthings/issues/55)) ([2fa1ed6](https://github.com/tbaur/homebridge-myairthings/commit/2fa1ed62ce814168bdc4e6744277ac613f84f7c5))
+
 ## [1.3.2](https://github.com/tbaur/homebridge-myairthings/compare/v1.3.1...v1.3.2) (2026-12-29)
 
 
