@@ -32,6 +32,7 @@ const SETTLED_BACKOFF_MS = 300_000;
 class CloudSession {
     options;
     devices;
+    listReadAt = 0;
     polls = 0;
     /**
      * A complete device list was read, but no poll has completed with it yet.
@@ -82,19 +83,24 @@ class CloudSession {
             return this.fail(error);
         }
     }
+    isListDue() {
+        return this.polls % settings_1.DEVICE_LIST_EVERY === 0 || this.now() - this.listReadAt >= settings_1.DEVICE_LIST_MAX_AGE_MS;
+    }
     async load() {
-        if (this.devices === undefined || this.polls % settings_1.DEVICE_LIST_EVERY === 0) {
+        if (this.devices === undefined || this.isListDue()) {
             try {
                 const listed = this.retainSensors(await this.options.client.listDevices());
                 this.devices = dedupe(listed, this.options.log);
                 this.listUnreported = this.options.client.deviceListComplete?.() ?? true;
                 this.polls = 0;
+                this.listReadAt = this.now();
             }
             catch (error) {
                 if (error instanceof errors_1.NoAccountsError && this.devices !== undefined) {
                     // This poll stops before samples. The remembered device list stays.
                     // polls = 1 keeps the later sample cadence, and the account list is tried again on that cadence.
                     this.polls = 1;
+                    this.listReadAt = this.now();
                 }
                 throw error;
             }

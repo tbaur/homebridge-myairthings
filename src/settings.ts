@@ -72,6 +72,13 @@ export const MAX_REFRESH_SEC = 3_600
 export const DEVICE_LIST_EVERY = 6
 
 /**
+ * Age at which the device list is read again, however few polls there were. At
+ * one poll an hour, six polls let a monitor that had left the account go stale
+ * first, and that opened a page for it.
+ */
+export const DEVICE_LIST_MAX_AGE_MS = 30 * 60_000
+
+/**
  * Complete device lists in a row that must leave a monitor out before its
  * accessory is removed. Removal loses the room and the automations, and one
  * list can be wrong. At the default interval this takes about an hour.

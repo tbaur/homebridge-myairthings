@@ -63,7 +63,7 @@ How the ranges set the tile is in [README-DETAILED.md](README-DETAILED.md#air-qu
 
 ## Rate limit and paging
 
-Airthings allows 120 requests an hour per account, shared by the account, device, sensor, and thresholds calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll and then every sixth poll. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80. Thresholds add one request per monitor every six hours.
+Airthings allows 120 requests an hour per account, shared by the account, device, sensor, and thresholds calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll, and then every sixth poll or when the last ones are 30 minutes old, whichever comes first. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80. Thresholds add one request per monitor every six hours.
 
 `X-RateLimit-Remaining` and `X-RateLimit-Reset` are honored. After a 429, the plugin waits for `Retry-After` or `X-RateLimit-Retry-After`, or 60 seconds when neither is sent. A wait is capped at 15 minutes.
 

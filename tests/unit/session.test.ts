@@ -156,6 +156,24 @@ describe('CloudSession', () => {
     expect(backoffMs(0, 60_000)).toBe(5_000)
   })
 
+  it.each([
+    ['every sixth poll at the default interval', 5, [1, 1, 1, 1, 1, 1, 2]],
+    ['every third poll at 10 minutes', 10, [1, 1, 1, 2, 2, 2, 3]],
+    ['every poll at an hour', 60, [1, 2, 3, 4, 5, 6, 7]],
+  ])('reads the device list on %s', async (_label, minutes, expected) => {
+    let now = 0
+    const listDevices = jest.fn().mockResolvedValue([PLUS])
+    const session = new CloudSession({ client: client({ listDevices }), log: logger(), intervalMs: minutes * 60_000, now: () => now })
+
+    const reads: number[] = []
+    for (let poll = 0; poll < expected.length; poll += 1) {
+      await session.poll()
+      reads.push(listDevices.mock.calls.length)
+      now += minutes * 60_000
+    }
+    expect(reads).toEqual(expected)
+  })
+
   it('does not fetch the device list again after a failed sample read', async () => {
     const listDevices = jest.fn().mockResolvedValue([PLUS])
     const listSamples = jest.fn().mockRejectedValue(new ConnectionError('down'))

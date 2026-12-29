@@ -30,6 +30,7 @@ interface SessionOptions {
 export declare class CloudSession {
     private readonly options;
     private devices;
+    private listReadAt;
     private polls;
     /**
      * A complete device list was read, but no poll has completed with it yet.
@@ -51,6 +52,7 @@ export declare class CloudSession {
     constructor(options: SessionOptions);
     abort(): void;
     poll(): Promise<PollOutcome>;
+    private isListDue;
     private load;
     /** A device without its sensor list keeps the one it had, in this run or in the accessory cache. */
     private retainSensors;
