@@ -51,7 +51,7 @@ Airthings facts live in [docs/API.md](docs/API.md). User-facing behavior lives i
 - **A failed poll never removes a monitor.** Only three complete device lists in a row that omit it do. An empty list, or one with an account or a device that could not be identified, does not count.
 - **A value that no sample gave is never shown.** HomeKit starts a new number at 0, so a service or a number is added with its first value.
 - **The client secret never reaches a log,** not its value, its length, or a prefix.
-- **When a monitor reports radon, the tile is radon.**
+- **The tile is the color of the Airthings monitor.** The worst rating decides, with the ranges of the app, and no sensor counts more than another. The tile is never good while a rated sensor is missing from the sample.
 - **An outage does not speed up polling.** The request budget is shared by every call, so a retry loop would spend it.
 - **`src/pagerduty-signals.ts` is a copy.** Replace it only with a newer copy from `docs/SIGNALS-AGENT.md` in homebridge-pagerduty.
 
@@ -98,7 +98,7 @@ With the `debug` setting on, the plugin logs a summary after each poll. Readings
 
 1. Find the sensor name and unit in [docs/API.md](docs/API.md) or the OpenAPI description.
 2. Recognize the name in `src/readings/plan.ts`, and convert the unit in `src/readings/units.ts`.
-3. If it changes the tile word, change `src/readings/quality.ts`. A monitor that reports radon keeps radon as the word.
+3. If Airthings counts it for the color of a monitor, add it to `src/readings/quality.ts` and its ranges to `src/readings/thresholds.ts`.
 4. Add the service or characteristic in `src/devices/layout.ts` and `src/devices/monitor.ts`. A characteristic HomeKit does not define goes in `src/devices/eve.ts`.
 5. Add tests for the conversion, the plan, and the published value.
 6. Update the tables in [docs/API.md](docs/API.md#samples) and [docs/README-DETAILED.md](docs/README-DETAILED.md#services).

@@ -256,19 +256,44 @@ describe('ReadingReporter', () => {
 })
 
 describe('qualityCause', () => {
-  it('names radon on a radon monitor and the worst reading otherwise', () => {
-    expect(qualityCause(PLUS, { active: true, radonShortBq: 160.4 })).toBe('radon 160 Bq/m³')
-    expect(qualityCause(WAVE, { active: true, co2Ppm: 1200, vocPpb: 300 })).toBe('CO2 1200 ppm')
-    expect(qualityCause(WAVE, { active: true, co2Ppm: 500, vocPpb: 300 })).toBe('VOC 300 ppb')
-    expect(qualityCause(WAVE, { active: true })).toBeUndefined()
+  it('names the worst reading', () => {
+    expect(qualityCause({ active: true, radonShortBq: 160.4 })).toBe('radon 160 Bq/m³')
+    expect(qualityCause({ active: true, radonShortBq: 40, pm25Micrograms: 180 })).toBe('PM2.5 180 µg/m³')
+    expect(qualityCause({ active: true, co2Ppm: 1200, vocPpb: 300 })).toBe('CO2 1200 ppm')
+    expect(qualityCause({ active: true, co2Ppm: 500, vocPpb: 300 })).toBe('VOC 300 ppb')
+    expect(qualityCause({ active: true })).toBeUndefined()
+  })
+
+  it('reports smoke on a monitor whose radon stays low, and names the particles', () => {
+    const clear = { ...BASE, recordedAt: T0 }
+    const reporter = new ReadingReporter()
+    reporter.observe(input(clear))
+
+    const smoke = reporter.observe(input({ ...clear, recordedAt: T0 + 5 * MINUTE, pm25Micrograms: 180 }))
+    expect(smoke.lines).toContain('Zone One: Air good → poor (PM2.5 180 µg/m³)')
+  })
+
+  it('names the reading that improved, not a sensor that came back', () => {
+    const smoke = { active: true, pm25Micrograms: 180, radonShortBq: undefined }
+    const cleared = { active: true, pm25Micrograms: 3, radonShortBq: 120 }
+    expect(qualityCause(cleared, smoke)).toBe('PM2.5 3 µg/m³')
+  })
+
+  it('names what cleared the air when a sample in between had no level', () => {
+    const clean = { ...BASE, radonLongBq: undefined, humidityPercent: 41 }
+    const reporter = new ReadingReporter()
+    reporter.observe(input({ ...clean, pm25Micrograms: 180 }))
+    reporter.observe(input({ ...clean, recordedAt: T0 + 5 * MINUTE, co2Ppm: undefined }))
+
+    const back = reporter.observe(input({ ...clean, recordedAt: T0 + 10 * MINUTE }))
+    expect(back.lines).toContain('Zone One: Air poor → good (PM2.5 3 µg/m³)')
   })
 
   it('names the sensor that changed band when two share the level', () => {
     const before = { active: true, co2Ppm: 900, pm25Micrograms: 30 }
-    const plan = planFor(['co2', 'pm25'])
 
-    expect(qualityCause(plan, { active: true, co2Ppm: 900, pm25Micrograms: 15 }, before)).toBe('PM2.5 15 µg/m³')
-    expect(qualityCause(WAVE, { active: true, co2Ppm: 500, vocPpb: 100 }, { active: true, co2Ppm: 500, vocPpb: 2500 })).toBe('VOC 100 ppb')
+    expect(qualityCause({ active: true, co2Ppm: 900, pm25Micrograms: 15 }, before)).toBe('PM2.5 15 µg/m³')
+    expect(qualityCause({ active: true, co2Ppm: 500, vocPpb: 100 }, { active: true, co2Ppm: 500, vocPpb: 2500 })).toBe('VOC 100 ppb')
   })
 })
 

@@ -25,6 +25,9 @@ function normalizeSample(record, now) {
     }
     const ignored = [];
     for (const sensor of record.sensors) {
+        if (isRepeated(sensor, record.recordedAt)) {
+            continue;
+        }
         const converted = (0, units_1.convertSensor)(sensor);
         if (converted === undefined) {
             ignored.push(`${record.serialNumber}\t${sensor.sensorType}\t${sensor.unit}`);
@@ -33,6 +36,13 @@ function normalizeSample(record, now) {
         Object.assign(reading, converted);
     }
     return { reading, ignored };
+}
+/**
+ * True for a value from an earlier sample. Airthings sends it along with a fresh
+ * one when the sensor has stopped, and it must not pass for a current reading.
+ */
+function isRepeated(sensor, sampledAt) {
+    return sensor.recordedAt !== undefined && sampledAt !== undefined && sampledAt - sensor.recordedAt > settings_1.STALE_AFTER_MS;
 }
 function parseRecordedAt(value) {
     const withZone = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`;

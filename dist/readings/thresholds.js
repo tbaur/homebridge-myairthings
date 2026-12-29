@@ -12,31 +12,49 @@
  * a range and a reading are always compared in the same unit.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.DEFAULT_RANGES = void 0;
 exports.deviceThresholds = deviceThresholds;
 exports.rateWith = rateWith;
 exports.ratedSensors = ratedSensors;
 exports.sameThresholds = sameThresholds;
 exports.parseStoredThresholds = parseStoredThresholds;
+exports.withDefaultHumidity = withDefaultHumidity;
 const units_1 = require("./units");
-/** The sensor types that can set the tile, and the reading each one converts to. */
+/** The sensor types that count for the tile, and the reading each one converts to. */
 const RATED = {
     radonShortTermAvg: { sensor: 'radon', field: 'radonShortBq' },
     co2: { sensor: 'co2', field: 'co2Ppm' },
     pm25: { sensor: 'pm25', field: 'pm25Micrograms' },
+    pm1: { sensor: 'pm1', field: 'pm1Micrograms' },
     voc: { sensor: 'voc', field: 'vocPpb' },
+    humidity: { sensor: 'humidity', field: 'humidityPercent' },
+};
+/** Airthings' published defaults, for a monitor whose own ranges have not been read. It publishes none for PM1. */
+exports.DEFAULT_RANGES = {
+    radon: [{ to: 100, rating: 'good' }, { from: 100, to: 150, rating: 'fair' }, { from: 150, rating: 'poor' }],
+    co2: [{ to: 800, rating: 'good' }, { from: 800, to: 1000, rating: 'fair' }, { from: 1000, rating: 'poor' }],
+    pm25: [{ to: 10, rating: 'good' }, { from: 10, to: 25, rating: 'fair' }, { from: 25, rating: 'poor' }],
+    voc: [{ to: 250, rating: 'good' }, { from: 250, to: 2000, rating: 'fair' }, { from: 2000, rating: 'poor' }],
+    humidity: [
+        { to: 25, rating: 'poor' },
+        { from: 25, to: 30, rating: 'fair' },
+        { from: 30, to: 60, rating: 'good' },
+        { from: 60, to: 70, rating: 'fair' },
+        { from: 70, rating: 'poor' },
+    ],
 };
 const RATINGS = {
     GOOD: 'good',
     FAIR: 'fair',
     POOR: 'poor',
+    UNKNOWN: 'unknown',
 };
-const SENSORS = ['radon', 'co2', 'pm25', 'voc'];
+const SENSORS = ['radon', 'co2', 'pm25', 'pm1', 'voc', 'humidity'];
 /**
- * The ranges for the sensors that can set the tile, in this plugin's units.
+ * The ranges for the sensors that count for the tile, in this plugin's units.
  *
- * A sensor in a unit that is not converted is left out, and so is a range
- * with a rating other than good, fair, or poor. A value they would have
- * rated uses the built-in bands.
+ * A sensor in a unit that is not converted gets the default ranges, or it would
+ * not count at all.
  */
 function deviceThresholds(rows) {
     const result = {};
@@ -48,19 +66,18 @@ function deviceThresholds(rows) {
         const ranges = [];
         let convertible = true;
         for (const range of row.ranges) {
-            const rating = RATINGS[range.rating.toUpperCase()];
+            const rating = RATINGS[range.rating.toUpperCase()] ?? 'unknown';
             const from = bound(row, range.from, rated.field);
             const to = bound(row, range.to, rated.field);
             if (from === null || to === null) {
                 convertible = false;
                 break;
             }
-            if (rating !== undefined) {
-                ranges.push(withBounds(rating, from, to));
-            }
+            ranges.push(withBounds(rating, from, to));
         }
-        if (convertible && ranges.length > 0) {
-            result[rated.sensor] = ranges;
+        const known = convertible ? ranges : exports.DEFAULT_RANGES[rated.sensor];
+        if (known !== undefined && known.length > 0) {
+            result[rated.sensor] = known;
         }
     }
     return result;
@@ -95,6 +112,10 @@ function parseStoredThresholds(value) {
         }
     }
     return ratedSensors(result).length > 0 ? result : undefined;
+}
+/** Adds what a version before 1.4.0 did not read. PM1 has no defaults. */
+function withDefaultHumidity(stored) {
+    return stored && { humidity: exports.DEFAULT_RANGES.humidity, ...stored };
 }
 /**
  * One bound in this plugin's unit. Undefined is no bound. Null means the

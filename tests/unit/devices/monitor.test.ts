@@ -186,7 +186,7 @@ describe('MonitorAccessory', () => {
     // The particle sensor stops. Its last 0 µg/m³ must not pass for clean air.
     monitor.sync({ sensors, battery: false, reading: reading({ pm25Micrograms: undefined }) })
     expect(air?.getCharacteristic(Characteristic.PM2_5Density).value).toBe(0)
-    expect(air?.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.GOOD)
+    expect(air?.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.UNKNOWN)
     expect(active(air)).toBe(false)
     expect(active(temperature)).toBe(true)
     expect(monitor.isLive()).toBe(true)

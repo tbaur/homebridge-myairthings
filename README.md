@@ -7,12 +7,12 @@
 [![Homebridge](https://img.shields.io/badge/homebridge-2.x-purple)](https://homebridge.io)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Each monitor on your Airthings account becomes its own air-quality accessory. On a monitor that measures radon, the tile says Good, Fair, or Poor from the radon level, rated the same way as the Airthings app.
+**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Each monitor on your Airthings account becomes its own air-quality accessory. The tile matches the color of your monitor: Good when it is green, Fair when it is yellow, and Poor when it is red.
 
 ## Features
 
 - **One accessory per monitor.** The serial number is the identity, so the accessory keeps its room and automations.
-- **The tile agrees with the Airthings app.** It uses the thresholds set for each monitor in the app, or Airthings' defaults.
+- **The tile agrees with the Airthings app.** The worst reading decides, with the thresholds set for each monitor in the app, or Airthings' defaults. Radon, CO₂, VOC, particles and humidity all count.
 - **Apple Home shows what it understands:** temperature, humidity, carbon dioxide, PM2.5, VOC, light, and battery, for the sensors each monitor has.
 - **Eve shows the rest:** radon (short and long term), air pressure, and VOC in ppb.
 - **Keeps working through outages.** When Airthings cannot be reached, the sensors keep their last numbers and go inactive. A reading older than 24 hours shows No Response. Accessories are never removed because a poll failed or because one device list left a monitor out.
@@ -50,7 +50,7 @@
 
 - The Airthings business API. This plugin uses the consumer API.
 - Changing a monitor from HomeKit. The plugin only reads.
-- Paging on the radon level or low battery. Use a Home automation on the tile or the battery instead.
+- Paging on air quality or low battery. Use a Home automation on the tile or the battery instead.
 
 ## Documentation
 

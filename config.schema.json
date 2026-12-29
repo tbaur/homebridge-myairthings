@@ -2,7 +2,7 @@
   "pluginAlias": "MyAirthings",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Each Airthings monitor on the account becomes its own air-quality accessory. Apple Home shows the readings it understands. Eve shows radon, pressure, and the rest. The Good / Fair / Poor tile is radon, on every monitor that reports radon.",
+  "headerDisplay": "Each Airthings monitor on the account becomes its own air-quality accessory. Apple Home shows the readings it understands. Eve shows radon, pressure, and the rest. The tile is Good, Fair or Poor when the monitor is green, yellow or red in the Airthings app.",
   "footerDisplay": "The client secret is stored in the Homebridge configuration file, like every Homebridge credential, and is never written to the log. Create the client at the Airthings consumer dashboard. The [documentation](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/README-DETAILED.md#settings) explains each setting.",
   "schema": {
     "type": "object",
@@ -45,7 +45,7 @@
         "default": 1000,
         "minimum": 400,
         "maximum": 5000,
-        "description": "Carbon dioxide at or above this value is detected. Default 1000, which is Airthings' poor band. The air-quality tile follows radon."
+        "description": "Carbon dioxide at or above this value is detected. Default 1000, which is Airthings' poor band."
       },
       "debug": {
         "title": "Debug Logging",

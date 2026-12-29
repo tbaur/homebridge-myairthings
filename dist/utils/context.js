@@ -11,6 +11,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.parseAccessoryContext = parseAccessoryContext;
 exports.writeContext = writeContext;
 const thresholds_1 = require("../readings/thresholds");
+const THRESHOLDS_VERSION = 2;
 const READING_FIELDS = [
     'batteryPercent',
     'temperatureC',
@@ -32,10 +33,11 @@ function parseAccessoryContext(value) {
     if (!isRecord(value)) {
         return undefined;
     }
-    const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds } = value;
+    const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds, thresholdsVersion } = value;
     if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
         return undefined;
     }
+    const ranges = (0, thresholds_1.parseStoredThresholds)(thresholds);
     return {
         serialNumber,
         accountId: typeof accountId === 'string' ? accountId : undefined,
@@ -48,7 +50,7 @@ function parseAccessoryContext(value) {
         times: isRecord(times)
             ? { arrivedAt: finiteNumber(times.arrivedAt), measuredAt: isRecord(times.measuredAt) ? readingNumbers(times.measuredAt) : {} }
             : { measuredAt: {} },
-        thresholds: (0, thresholds_1.parseStoredThresholds)(thresholds),
+        thresholds: thresholdsVersion === THRESHOLDS_VERSION ? ranges : (0, thresholds_1.withDefaultHumidity)(ranges),
     };
 }
 function readingNumbers(value) {
@@ -79,6 +81,7 @@ function writeContext(accessory, snapshot, reportsBattery, times) {
         reading: readingNumbers({ ...snapshot.reading }),
         times: { arrivedAt: times.arrivedAt, measuredAt: { ...times.measuredAt } },
         thresholds: snapshot.thresholds,
+        thresholdsVersion: THRESHOLDS_VERSION,
     };
     accessory.context = context;
 }

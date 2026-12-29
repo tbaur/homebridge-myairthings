@@ -40,26 +40,51 @@ describe('sensor plan', () => {
 })
 
 describe('air quality', () => {
-  const plus = plan(['radonShortTermAvg', 'co2', 'voc', 'pm25', 'humidity'])
-  const radon = plan(['radonShortTermAvg', 'humidity'])
-  const noRadon = plan(['co2', 'voc'])
+  const plus = plan(['radonShortTermAvg', 'co2', 'voc', 'pm25', 'humidity', 'temp'])
+  const clean = { active: true, radonShortBq: 40, co2Ppm: 500, pm25Micrograms: 3, vocPpb: 100, humidityPercent: 45, temperatureC: 21 }
 
-  it('uses radon alone when the monitor has a radon sensor', () => {
-    const reading = { active: true, radonShortBq: 40, co2Ppm: 2000, vocPpb: 3000, humidityPercent: 10 }
-
-    expect(airQuality(plus, reading)).toBe('good')
-    expect(airQuality(radon, reading)).toBe('good')
-    expect(airQuality(plus, { active: true, radonShortBq: 120 })).toBe('fair')
-    expect(airQuality(plus, { active: true, radonShortBq: 150 })).toBe('poor')
+  it('is the worst rating of all readings, whichever sensor it comes from', () => {
+    expect(airQuality(plus, clean)).toBe('good')
+    expect(airQuality(plus, { ...clean, pm25Micrograms: 180 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, co2Ppm: 900 })).toBe('fair')
+    expect(airQuality(plus, { ...clean, vocPpb: 3000 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, radonShortBq: 120 })).toBe('fair')
+    expect(airQuality(plus, { ...clean, radonShortBq: 150 })).toBe('poor')
+    expect(airQuality(plus, { ...clean, radonShortBq: undefined, radonLongBq: 150 })).toBe('poor')
   })
 
-  it('stays unknown when radon has not arrived yet', () => {
-    expect(airQuality(plus, { active: true, co2Ppm: 2000 })).toBe('unknown')
+  it.each([
+    ['radonShortBq', 99, 'good'], ['radonShortBq', 100, 'fair'], ['radonShortBq', 149, 'fair'], ['radonShortBq', 150, 'poor'],
+    ['co2Ppm', 799, 'good'], ['co2Ppm', 800, 'fair'], ['co2Ppm', 999, 'fair'], ['co2Ppm', 1000, 'poor'],
+    ['pm25Micrograms', 9, 'good'], ['pm25Micrograms', 10, 'fair'], ['pm25Micrograms', 24, 'fair'], ['pm25Micrograms', 25, 'poor'],
+    ['vocPpb', 249, 'good'], ['vocPpb', 250, 'fair'], ['vocPpb', 1999, 'fair'], ['vocPpb', 2000, 'poor'],
+  ] as const)('rates %s at %d as %s by default', (field, value, level) => {
+    expect(airQuality(plus, { ...clean, [field]: value })).toBe(level)
   })
 
-  it('uses the worst pollutant when the monitor has no radon', () => {
-    expect(airQuality(noRadon, { active: true, co2Ppm: 500, vocPpb: 300 })).toBe('fair')
-    expect(airQuality(noRadon, { active: true })).toBe('unknown')
+  it.each([[24, 'poor'], [25, 'fair'], [30, 'good'], [59, 'good'], [60, 'fair'], [70, 'poor']])('rates %d%% humidity as %s', (humidityPercent, level) => {
+    expect(airQuality(plus, { ...clean, humidityPercent })).toBe(level)
+  })
+
+  it('leaves temperature, light, and sound out, as Airthings does', () => {
+    expect(airQuality(plus, { ...clean, temperatureC: 35, lux: 5000, soundDb: 100 })).toBe('good')
+    expect(airQuality(plus, { active: true, temperatureC: 21, lux: 50, soundDb: 30 })).toBe('unknown')
+  })
+
+  it.each(['radonShortBq', 'co2Ppm', 'pm25Micrograms', 'vocPpb', 'humidityPercent'] as const)('is not good while the monitor does not report %s', (field) => {
+    expect(airQuality(plus, { ...clean, [field]: undefined })).toBe('unknown')
+  })
+
+  it('does not wait for a sensor that has no rating, and counts a bad reading at once', () => {
+    expect(airQuality(plus, { ...clean, temperatureC: undefined })).toBe('good')
+    expect(airQuality(plus, { active: true, co2Ppm: 900 })).toBe('fair')
+    expect(airQuality(plus, { active: true, humidityPercent: 20 })).toBe('poor')
+  })
+
+  it('rates a monitor by the sensors it has', () => {
+    expect(airQuality(plan(['co2', 'voc']), { active: true, co2Ppm: 500, vocPpb: 100 })).toBe('good')
+    expect(airQuality(plan(['radonShortTermAvg', 'temp']), { active: true, radonShortBq: 40, temperatureC: 21 })).toBe('good')
+    expect(airQuality(plan(['temp']), { active: true, temperatureC: 21 })).toBe('unknown')
   })
 })
 
@@ -108,6 +133,24 @@ describe('samples', () => {
     expect(isFresh(NOW - STALE_AFTER_MS - 1, NOW)).toBe(false)
     expect(isFresh(NOW + FUTURE_SKEW_MS, NOW)).toBe(true)
     expect(isFresh(NOW + FUTURE_SKEW_MS + 1, NOW)).toBe(false)
+  })
+
+  it('leaves out a value that Airthings repeats from an older sample', () => {
+    const of = (recordedAt: number | undefined) => normalizeSample({
+      serialNumber: '2960000001',
+      recordedAt: NOW,
+      sensors: [{ sensorType: 'pm25', value: 3, unit: 'ugm3', recordedAt }, { sensorType: 'temp', value: 21, unit: 'c', recordedAt: NOW }],
+    }, NOW)
+    expect(of(NOW - STALE_AFTER_MS - 1).reading).toEqual({ active: true, recordedAt: NOW, temperatureC: 21 })
+    expect(of(NOW - STALE_AFTER_MS).reading.pm25Micrograms).toBe(3)
+    expect(of(undefined).reading.pm25Micrograms).toBe(3)
+    expect(of(NOW - STALE_AFTER_MS - 1).ignored).toEqual([])
+  })
+
+  it('keeps the values of a monitor that is offline as a whole', () => {
+    const recordedAt = NOW - 10 * STALE_AFTER_MS
+    const { reading } = normalizeSample({ serialNumber: '2960000001', recordedAt, sensors: [{ sensorType: 'pm25', value: 3, unit: 'ugm3', recordedAt }] }, NOW)
+    expect(reading).toEqual({ active: false, recordedAt, pm25Micrograms: 3 })
   })
 
   it('writes a sample age a person can read', () => {

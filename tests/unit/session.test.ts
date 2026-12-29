@@ -344,7 +344,7 @@ describe('CloudSession rating ranges', () => {
     serialNumber: '2930000001',
     apiSerialNumber: '2930000001',
     name: 'Zone Two',
-    sensors: ['temp', 'humidity'],
+    sensors: ['temp', 'pressure'],
   }
 
   function session(listThresholds: jest.Mock, options: { now?: () => number, devices?: ListedDevice[], budget?: number } = {}) {
@@ -357,6 +357,14 @@ describe('CloudSession rating ranges', () => {
     })
     return { log, cloud: new CloudSession({ client: api, log, intervalMs: 300_000, now: options.now ?? (() => 0) }) }
   }
+
+  it.each(['radonLongTermAvg', 'co2', 'pm25', 'pm1', 'voc', 'humidity'])('reads the ranges of a monitor whose only rated sensor is %s', async (sensor) => {
+    const listThresholds = jest.fn().mockResolvedValue(RANGES)
+    const { cloud } = session(listThresholds, { devices: [{ ...PLUS, sensors: ['temp', sensor] }] })
+
+    await cloud.poll()
+    expect(listThresholds).toHaveBeenCalledTimes(1)
+  })
 
   it('reads the ranges after the samples, with the serial as Airthings sent it, and attaches them', async () => {
     const listThresholds = jest.fn().mockResolvedValue(RANGES)

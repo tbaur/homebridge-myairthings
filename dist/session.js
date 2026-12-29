@@ -388,10 +388,10 @@ function thresholdRetryMs(error) {
         || (error instanceof errors_1.HttpStatusError && error.status < 500 && error.status !== 408);
     return lasting ? settings_1.THRESHOLDS_REFRESH_MS : settings_1.THRESHOLDS_RETRY_MS;
 }
-/** True when the device has a sensor that can set the tile, so its ranges are worth a request. */
+/** True when the device has a sensor that counts for the tile, so its ranges are worth a request. */
 function ratesTile(device) {
     const plan = (0, plan_1.planFor)(device.sensors);
-    return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.voc;
+    return plan.radonShort || plan.radonLong || plan.carbonDioxide || plan.pm25 || plan.pm1 || plan.voc || plan.humidity;
 }
 function deviceLabel(device) {
     return device.name.trim().length > 0 ? device.name : device.serialNumber;

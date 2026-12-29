@@ -30,7 +30,7 @@ An account with no usable id is skipped and logged. When an account was skipped,
 
 ## Samples
 
-Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of `sensorType`, `value`, and `unit`. When `recordedAt` is missing or cannot be read, the plugin reads the deprecated `recorded` field instead, as UTC, since it has no time zone.
+Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of `sensorType`, `value`, `unit`, and `recordedAt`. A sensor that is missing from the latest sample keeps its earlier value there, with its own earlier `recordedAt`, so the plugin leaves out a value that is more than three hours older than its sample. When `recordedAt` is missing or cannot be read, the plugin reads the deprecated `recorded` field instead, as UTC, since it has no time zone.
 
 | `sensorType` | Unit read |
 | --- | --- |
@@ -53,9 +53,9 @@ HomeKit wants VOC as a mass. Airthings reports ppb and does not publish a molar 
 
 The thresholds call returns the ranges that the Airthings app rates a monitor's readings with, as `GOOD`, `FAIR`, or `POOR`. They are the ranges set for that monitor in the app or, where none are set, Airthings' defaults. For models whose thresholds can be changed in the app, the defaults depend on the account's country.
 
-- The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, and `voc`, the sensors that can set the tile. A range's `from` is inclusive and its `to` exclusive. A `null` bound is no bound.
-- Bounds are converted with the same units as a sample. A sensor in a unit the plugin does not convert is left out, and so is a range with any other rating.
-- A monitor's ranges are read on the first poll, after the samples, and again every six hours. Only monitors with one of those four sensors are asked.
+- The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, `pm1`, `voc`, and `humidity`, the sensors that count for the tile. Airthings also sends ranges for `temp`, but temperature does not change the color of a monitor. A range's `from` is inclusive and its `to` exclusive. A `null` bound is no bound.
+- Bounds are converted with the same units as a sample. A sensor in a unit the plugin does not convert uses Airthings' defaults, except PM1, which has none. A value in a range with any other rating keeps the tile from being Good.
+- A monitor's ranges are read on the first poll, after the samples, and again every six hours. Only monitors with one of those sensors are asked.
 - A failed read is logged once. A network failure, 408, or 5xx is tried again after 30 minutes, and a 429 after the wait it names. A 401, 403, other 4xx, or an answer the plugin cannot read is tried again after six hours. A failed read does not fail the poll. Until a read succeeds, the last ranges stay in use.
 - No ranges are read while 10 or fewer requests are left in the hour. A poll starts no new read after its ranges reads have taken 15 seconds, so new samples are not held back. The monitors left over are read on the next poll.
 

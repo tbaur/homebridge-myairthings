@@ -64,11 +64,15 @@ function sample(serial: string, sensors: unknown[]): unknown {
   return { serialNumber: serial, recorded: new Date().toISOString(), batteryPercentage: 9, sensors }
 }
 
-/** Ranges under which the default radon sample of 40 Bq/m³ is fair. The built-in bands call it good. */
-const STRICT_RADON = [{
+/** Ranges under which the default sample is fair: radon at 40 Bq/m³ is, and CO₂ at 1500 ppm is good. The built-in bands say good and poor. */
+const APP_RANGES = [{
   sensorType: 'radonShortTermAvg',
   unit: 'bq',
   ranges: [{ from: null, to: 30, rating: 'GOOD' }, { from: 30, to: 300, rating: 'FAIR' }, { from: 300, to: null, rating: 'POOR' }],
+}, {
+  sensorType: 'co2',
+  unit: 'ppm',
+  ranges: [{ from: null, to: 2000, rating: 'GOOD' }, { from: 2000, to: null, rating: 'POOR' }],
 }]
 
 describe('AirthingsPlatform', () => {
@@ -170,7 +174,7 @@ describe('AirthingsPlatform', () => {
     })
   })
 
-  it('publishes both monitors as sensor accessories whose tile is radon', async () => {
+  it('publishes both monitors as sensor accessories whose tile is the worst reading', async () => {
     const api = bridge()
     const platform = new AirthingsPlatform(log(), {
       platform: 'MyAirthings',
@@ -195,7 +199,8 @@ describe('AirthingsPlatform', () => {
     if (plusAir === undefined || radonAir === undefined) {
       throw new Error('missing air quality service')
     }
-    expect(plusAir.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.GOOD)
+    // Radon is low on both. CO₂ is high on the first.
+    expect(plusAir.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.POOR)
     expect(radonAir.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.GOOD)
     expect(plusAir.getCharacteristic(RADON_SHORT)?.value).toBe(40)
     expect(radonAir.getCharacteristic(RADON_SHORT)?.value).toBe(40)
@@ -211,7 +216,7 @@ describe('AirthingsPlatform', () => {
       .toBe(Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW)
     expect(lines).toContain(`info Registering accessory "Zone One" (View Plus ${PLUS})`)
     expect(lines).toContain(
-      'info Zone One: Radon 40 Bq/m³, CO2 1500 ppm, VOC 100 ppb, PM2.5 3 µg/m³, PM1 1 µg/m³, 21.0°C, 40%, 1013 hPa, Air good, Battery 9%, sampled just now (initial)',
+      'info Zone One: Radon 40 Bq/m³, CO2 1500 ppm, VOC 100 ppb, PM2.5 3 µg/m³, PM1 1 µg/m³, 21.0°C, 40%, 1013 hPa, Air poor, Battery 9%, sampled just now (initial)',
     )
     expect(lines).toContain('info Zone One: CO2 at or above 1000 ppm (1500)')
     expect(lines).toContain('info Zone One: battery low (9%)')
@@ -381,7 +386,7 @@ describe('AirthingsPlatform', () => {
   })
 
   it('rates the tile with the ranges from the Airthings app and keeps them on the accessory', async () => {
-    thresholdRows = STRICT_RADON
+    thresholdRows = APP_RANGES
     const api = bridge()
     const platform = new AirthingsPlatform(log(), {
       platform: 'MyAirthings',
@@ -395,8 +400,10 @@ describe('AirthingsPlatform', () => {
     const plus = registered.find((accessory) => accessory.displayName === 'Zone One')
     expect(plus?.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality).value)
       .toBe(Characteristic.AirQuality.FAIR)
+    expect(plus?.context.thresholdsVersion).toBe(2)
     expect(plus?.context.thresholds).toEqual({
       radon: [{ to: 30, rating: 'good' }, { from: 30, to: 300, rating: 'fair' }, { from: 300, rating: 'poor' }],
+      co2: [{ to: 2000, rating: 'good' }, { from: 2000, rating: 'poor' }],
     })
     expect(lines).toContainEqual(expect.stringMatching(/^info Zone One: Radon 40 Bq\/m³, .*Air fair/))
     expect(transport.mock.calls.filter(([request]) => request.url.includes('/thresholds?'))).toHaveLength(2)
@@ -439,13 +446,14 @@ describe('AirthingsPlatform', () => {
     ))
     const api = bridge()
     const cached = new TestAccessory('Zone One', uuid.generate(`${PLUGIN_NAME}:${PLUS}`))
-    const ranges = { radon: [{ to: 30, rating: 'good' }, { from: 30, rating: 'fair' }] }
+    const ranges = { radon: [{ to: 30, rating: 'good' }, { from: 30, rating: 'fair' }], co2: [{ to: 2000, rating: 'good' }] }
     cached.context = {
       serialNumber: PLUS,
       deviceType: 'VIEW_PLUS',
       sensors: ['radonShortTermAvg'],
       reportsBattery: false,
       thresholds: ranges,
+      thresholdsVersion: 2,
     }
     const platform = new AirthingsPlatform(log(), {
       platform: 'MyAirthings',
@@ -1079,7 +1087,7 @@ describe('AirthingsPlatform', () => {
         transport.mockImplementation(async (request) => current?.(request) ?? { status: 500, body: '', headers: {} })
         await jest.advanceTimersByTimeAsync(300_000)
         await platform.settled()
-        await expect(quality?.handleGetRequest()).resolves.toBe(Characteristic.AirQuality.GOOD)
+        await expect(quality?.handleGetRequest()).resolves.toBe(Characteristic.AirQuality.POOR)
         // The same 21 °C as before, so nothing is pushed that would clear the failed read.
         await expect(temperature?.handleGetRequest()).resolves.toBe(21)
         expect(cached.getService(Service.CarbonDioxideSensor)).toBe(carbon)

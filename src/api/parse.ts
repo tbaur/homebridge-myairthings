@@ -193,7 +193,7 @@ function parseOneSample(
   if (serialNumber === undefined || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return []
   }
-  const sensors = Array.isArray(entry.sensors) ? entry.sensors.flatMap(parseSensor) : []
+  const sensors = Array.isArray(entry.sensors) ? entry.sensors.flatMap((sensor) => parseSensor(sensor, recordedAt)) : []
   const battery = number(entry, 'batteryPercentage')
   return [{
     serialNumber: serialNumber.toLowerCase(),
@@ -214,7 +214,7 @@ function time(
   return value === undefined ? undefined : read(value)
 }
 
-function parseSensor(entry: unknown): SensorValue[] {
+function parseSensor(entry: unknown, recordedAt: (value: string) => number | undefined): SensorValue[] {
   if (!isRecord(entry)) {
     return []
   }
@@ -224,7 +224,7 @@ function parseSensor(entry: unknown): SensorValue[] {
   if (sensorType === undefined || value === undefined) {
     return []
   }
-  return [{ sensorType, value, unit }]
+  return [{ sensorType, value, unit, recordedAt: time(entry, 'recordedAt', recordedAt) }]
 }
 
 function object(body: string, what: string): Record<string, unknown> {

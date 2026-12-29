@@ -12,37 +12,54 @@
  */
 
 import type {
+  AirQualityWord,
   DeviceThresholds,
   NormalizedReading,
   RatedSensor,
-  Rating,
   RatingRange,
   SensorThresholds,
 } from '../types'
 import { convertSensor } from './units'
 
-/** The sensor types that can set the tile, and the reading each one converts to. */
+/** The sensor types that count for the tile, and the reading each one converts to. */
 const RATED: Readonly<Record<string, { sensor: RatedSensor, field: keyof NormalizedReading }>> = {
   radonShortTermAvg: { sensor: 'radon', field: 'radonShortBq' },
   co2: { sensor: 'co2', field: 'co2Ppm' },
   pm25: { sensor: 'pm25', field: 'pm25Micrograms' },
+  pm1: { sensor: 'pm1', field: 'pm1Micrograms' },
   voc: { sensor: 'voc', field: 'vocPpb' },
+  humidity: { sensor: 'humidity', field: 'humidityPercent' },
 }
 
-const RATINGS: Readonly<Record<string, Rating>> = {
+/** Airthings' published defaults, for a monitor whose own ranges have not been read. It publishes none for PM1. */
+export const DEFAULT_RANGES: DeviceThresholds = {
+  radon: [{ to: 100, rating: 'good' }, { from: 100, to: 150, rating: 'fair' }, { from: 150, rating: 'poor' }],
+  co2: [{ to: 800, rating: 'good' }, { from: 800, to: 1000, rating: 'fair' }, { from: 1000, rating: 'poor' }],
+  pm25: [{ to: 10, rating: 'good' }, { from: 10, to: 25, rating: 'fair' }, { from: 25, rating: 'poor' }],
+  voc: [{ to: 250, rating: 'good' }, { from: 250, to: 2000, rating: 'fair' }, { from: 2000, rating: 'poor' }],
+  humidity: [
+    { to: 25, rating: 'poor' },
+    { from: 25, to: 30, rating: 'fair' },
+    { from: 30, to: 60, rating: 'good' },
+    { from: 60, to: 70, rating: 'fair' },
+    { from: 70, rating: 'poor' },
+  ],
+}
+
+const RATINGS: Readonly<Record<string, AirQualityWord>> = {
   GOOD: 'good',
   FAIR: 'fair',
   POOR: 'poor',
+  UNKNOWN: 'unknown',
 }
 
-const SENSORS: readonly RatedSensor[] = ['radon', 'co2', 'pm25', 'voc']
+const SENSORS: readonly RatedSensor[] = ['radon', 'co2', 'pm25', 'pm1', 'voc', 'humidity']
 
 /**
- * The ranges for the sensors that can set the tile, in this plugin's units.
+ * The ranges for the sensors that count for the tile, in this plugin's units.
  *
- * A sensor in a unit that is not converted is left out, and so is a range
- * with a rating other than good, fair, or poor. A value they would have
- * rated uses the built-in bands.
+ * A sensor in a unit that is not converted gets the default ranges, or it would
+ * not count at all.
  */
 export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThresholds {
   const result: DeviceThresholds = {}
@@ -54,26 +71,25 @@ export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThres
     const ranges: RatingRange[] = []
     let convertible = true
     for (const range of row.ranges) {
-      const rating = RATINGS[range.rating.toUpperCase()]
+      const rating = RATINGS[range.rating.toUpperCase()] ?? 'unknown'
       const from = bound(row, range.from, rated.field)
       const to = bound(row, range.to, rated.field)
       if (from === null || to === null) {
         convertible = false
         break
       }
-      if (rating !== undefined) {
-        ranges.push(withBounds(rating, from, to))
-      }
+      ranges.push(withBounds(rating, from, to))
     }
-    if (convertible && ranges.length > 0) {
-      result[rated.sensor] = ranges
+    const known = convertible ? ranges : DEFAULT_RANGES[rated.sensor]
+    if (known !== undefined && known.length > 0) {
+      result[rated.sensor] = known
     }
   }
   return result
 }
 
 /** The rating of a value, or undefined when no range holds it. */
-export function rateWith(ranges: readonly RatingRange[] | undefined, value: number): Rating | undefined {
+export function rateWith(ranges: readonly RatingRange[] | undefined, value: number): AirQualityWord | undefined {
   return ranges?.find((range) => (range.from === undefined || value >= range.from)
     && (range.to === undefined || value < range.to))?.rating
 }
@@ -105,6 +121,11 @@ export function parseStoredThresholds(value: unknown): DeviceThresholds | undefi
     }
   }
   return ratedSensors(result).length > 0 ? result : undefined
+}
+
+/** Adds what a version before 1.4.0 did not read. PM1 has no defaults. */
+export function withDefaultHumidity(stored: DeviceThresholds | undefined): DeviceThresholds | undefined {
+  return stored && { humidity: DEFAULT_RANGES.humidity, ...stored }
 }
 
 /**
@@ -140,7 +161,7 @@ function finite(value: unknown): number | undefined | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function withBounds(rating: Rating, from: number | undefined, to: number | undefined): RatingRange {
+function withBounds(rating: AirQualityWord, from: number | undefined, to: number | undefined): RatingRange {
   const range: RatingRange = { rating }
   if (from !== undefined) {
     range.from = from
