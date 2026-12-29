@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/tbaur/homebridge-myairthings/compare/v1.4.1...v1.4.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* run on every Node 22 release, not only 22.13 and later ([#65](https://github.com/tbaur/homebridge-myairthings/issues/65)) ([5596404](https://github.com/tbaur/homebridge-myairthings/commit/5596404f3ef7ed00dec639cc869d984d7c2d520e))
+
 ## [1.4.1](https://github.com/tbaur/homebridge-myairthings/compare/v1.4.0...v1.4.1) (2026-12-29)
 
 
