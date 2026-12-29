@@ -157,6 +157,7 @@ class AirthingsPlatform {
                 model: (0, names_1.modelLabel)(context.deviceType, context.productName),
                 serialNumber: context.serialNumber,
                 unavailable: false,
+                times: context.times,
             });
             const recordedAt = context.recordedAt;
             handler.sync({
@@ -191,6 +192,7 @@ class AirthingsPlatform {
             client: this.client,
             log: this.log,
             intervalMs: this.config.refreshIntervalSec * 1000,
+            storedSensors: (serialNumber) => (0, context_1.parseAccessoryContext)(this.restored.get(this.uuid(serialNumber))?.context)?.sensors,
         });
         const started = Date.now();
         // A fault in this plugin is not a reason to poll faster than configured.
@@ -239,12 +241,15 @@ class AirthingsPlatform {
         this.signals.record({
             authFailed: outcome.authFailed,
             cloudOffline: outcome.cloudOffline,
-            monitors: outcome.view?.monitors.map((monitor) => ({
-                serialNumber: monitor.serialNumber,
-                name: monitor.name,
-                // The handler holds the last sample when this poll had none for the monitor.
-                fresh: this.handlers.get(this.uuid(monitor.serialNumber))?.isLive() ?? monitor.reading.active,
-            })),
+            // Every monitor that has an accessory. One that a device list left out
+            // keeps its page until its accessory goes: it may still be stale.
+            monitors: outcome.view === undefined
+                ? undefined
+                : [...this.handlers.values()].map((handler) => ({
+                    serialNumber: handler.serialNumber,
+                    name: handler.displayName,
+                    fresh: handler.isLive(),
+                })),
             deviceListFresh: outcome.view?.deviceListFresh ?? false,
         });
     }
@@ -256,7 +261,7 @@ class AirthingsPlatform {
             this.omissions.delete(uuid);
         }
         if (view.deviceListFresh) {
-            this.removeMissing(listed);
+            this.removeMissing(listed, new Set(view.listedAccounts));
         }
         // The first device list names every accessory. After it, only a monitor
         // that joins the account is named.
@@ -336,7 +341,6 @@ class AirthingsPlatform {
             ? snapshot.reading
             : existing.heldReading(Date.now());
         const battery = previous?.reportsBattery === true || reading.batteryPercent !== undefined;
-        (0, context_1.writeContext)(accessory, { ...snapshot, reading }, battery);
         this.restored.set(accessory.UUID, accessory);
         const handler = existing ?? new monitor_1.MonitorAccessory({
             host: this,
@@ -345,6 +349,7 @@ class AirthingsPlatform {
             model: (0, names_1.modelLabel)(snapshot.type, snapshot.productName),
             serialNumber: snapshot.serialNumber,
             unavailable: false,
+            times: previous?.times,
         });
         handler.updateIdentity({
             displayName: accessory.displayName,
@@ -352,24 +357,24 @@ class AirthingsPlatform {
             serialNumber: snapshot.serialNumber,
         });
         handler.sync({ sensors: snapshot.sensors, battery, reading, sampled: snapshot.samplePresent, thresholds: snapshot.thresholds });
+        (0, context_1.writeContext)(accessory, { ...snapshot, reading }, battery, handler.readingTimes());
         this.handlers.set(accessory.UUID, handler);
     }
     /** Remove each accessory that enough complete device lists in a row have left out. */
-    removeMissing(keep) {
-        if (keep.size === 0) {
-            // Not proof that every monitor is gone, and it would remove every accessory.
-            if (!this.emptyListLogged && this.restored.size > 0) {
-                this.emptyListLogged = true;
-                this.log.warn(`Airthings listed no monitors. ${this.restored.size} accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings`);
-            }
-            return;
+    removeMissing(keep, accounts) {
+        const missing = [...this.restored].filter(([uuid]) => !keep.has(uuid));
+        // An empty list is not proof that every monitor is gone, for one account
+        // or for all of them, and it would remove every accessory it has.
+        const kept = missing.filter(([, accessory]) => {
+            const accountId = (0, context_1.parseAccessoryContext)(accessory.context)?.accountId;
+            return keep.size === 0 || (accountId !== undefined && !accounts.has(accountId));
+        });
+        if (kept.length > 0 && !this.emptyListLogged) {
+            this.log.warn(`Airthings listed no monitors${keep.size === 0 ? '' : ' for one account'}. ${kept.length} accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings`);
         }
-        this.emptyListLogged = false;
+        this.emptyListLogged = kept.length > 0;
         const stale = [];
-        for (const [uuid, accessory] of this.restored) {
-            if (keep.has(uuid)) {
-                continue;
-            }
+        for (const [uuid, accessory] of missing.filter((entry) => !kept.includes(entry))) {
             const omitted = (this.omissions.get(uuid) ?? 0) + 1;
             if (omitted < settings_1.LISTS_BEFORE_REMOVAL) {
                 this.omissions.set(uuid, omitted);

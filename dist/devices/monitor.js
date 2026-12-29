@@ -36,14 +36,13 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     staleTimer;
     inactiveLogged = false;
     expiredLogged = false;
-    startedAt = Date.now();
-    /** When the latest sample arrived. Stands in for a timestamp that is missing or ahead of this clock. */
-    arrivedAt = this.startedAt;
-    /** When the number that a service is there for was measured, for the services with one such number. */
-    measuredAt = new Map();
+    times;
+    /** The number that a service is there for, for the services with one such number. */
+    mainNumber = new Map();
     constructor(init) {
         super(init);
         this.serialNumber = init.serialNumber;
+        this.times = init.times ?? { measuredAt: {} };
         this.answerReads();
     }
     /** Rebuild services to match the sensor list, then publish the reading. */
@@ -52,7 +51,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         this.reading = update.reading;
         this.sampled = update.sampled === true;
         if (this.sampled) {
-            this.arrivedAt = Date.now();
+            this.times.arrivedAt = Date.now();
         }
         this.thresholds = update.thresholds;
         this.services = (0, layout_1.arrangeServices)({
@@ -91,6 +90,10 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
     heldReading(now) {
         return { ...this.reading, active: (0, sample_1.isFresh)(this.reading.recordedAt, now) };
+    }
+    /** How old the numbers are, for the accessory cache. */
+    readingTimes() {
+        return this.times;
     }
     /** True when the latest sample is still inside the freshness window. */
     isLive() {
@@ -137,22 +140,22 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     /** When the latest sample was measured, or when it arrived if it does not say. */
     sampleTime() {
         const { recordedAt } = this.reading;
-        return recordedAt === undefined ? this.arrivedAt : Math.min(recordedAt, this.arrivedAt);
+        const { arrivedAt } = this.times;
+        return recordedAt === undefined ? arrivedAt : Math.min(recordedAt, arrivedAt ?? recordedAt);
     }
+    /** A number whose age is not known counts as expired: it can be one that no sample gave. */
     isExpired(measuredAt) {
-        return Date.now() - measuredAt > settings_1.EXPIRED_AFTER_MS;
+        return measuredAt === undefined || Date.now() - measuredAt > settings_1.EXPIRED_AFTER_MS;
     }
     /**
      * Remember how old a service's number is. It keeps its age while later
-     * samples come without it, such as after one sensor failed. A number from
-     * before a restart whose age is not known counts from the restart.
+     * samples come without it, such as after one sensor failed, and through a
+     * restart.
      */
-    noteMeasured(service, isInSample) {
-        if (isInSample) {
-            this.measuredAt.set(service, this.sampleTime());
-        }
-        else if (!this.measuredAt.has(service)) {
-            this.measuredAt.set(service, this.startedAt);
+    noteMeasured(service, field) {
+        this.mainNumber.set(service, field);
+        if (this.reading[field] !== undefined) {
+            this.times.measuredAt[field] = this.sampleTime();
         }
     }
     clearStaleTimer() {
@@ -217,7 +220,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (celsius !== undefined) {
             this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100));
         }
-        this.noteMeasured(service, celsius !== undefined);
+        this.noteMeasured(service, 'temperatureC');
         this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent);
     }
     publishHumidity(service) {
@@ -229,7 +232,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (percent !== undefined) {
             this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100));
         }
-        this.noteMeasured(service, percent !== undefined);
+        this.noteMeasured(service, 'humidityPercent');
         this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined);
     }
     publishCarbonDioxide(service) {
@@ -245,7 +248,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             this.publish(service, Characteristic.CarbonDioxideDetected, detected);
             this.publish(service, Characteristic.CarbonDioxideLevel, clamp(ppm, 0, 100_000));
         }
-        this.noteMeasured(service, ppm !== undefined);
+        this.noteMeasured(service, 'co2Ppm');
         this.publish(service, Characteristic.StatusActive, this.reading.active && ppm !== undefined);
     }
     publishLight(service) {
@@ -257,14 +260,14 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (lux !== undefined) {
             this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000));
         }
-        this.noteMeasured(service, lux !== undefined);
+        this.noteMeasured(service, 'lux');
         this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined);
     }
     publishBattery(service) {
         if (service === undefined) {
             return;
         }
-        this.noteMeasured(service, this.reading.batteryPercent !== undefined);
+        this.noteMeasured(service, 'batteryPercent');
         if (this.reading.batteryPercent === undefined) {
             return;
         }
@@ -299,10 +302,11 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             if (shown === undefined) {
                 return true;
             }
-            if (shown.value !== 0 || this.given.has(characteristic)) {
+            if ((shown.value !== 0 && shown.value !== null) || this.given.has(characteristic)) {
                 return false;
             }
-            // No sample gave this 0. An earlier version added the number before it had a value.
+            // No sample gave this. An earlier version added the number before it had
+            // a value: HomeKit's own then start at 0, and Eve's hold null.
             if (this.sampled) {
                 service.removeCharacteristic(shown);
             }
@@ -318,6 +322,11 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         this.publish(service, characteristic, next);
         this.given.add(characteristic);
         return true;
+    }
+    /** When what a service shows was measured. */
+    shownSince(service) {
+        const field = this.mainNumber.get(service);
+        return field === undefined ? this.sampleTime() : this.times.measuredAt[field];
     }
     qualityValue(word) {
         const air = this.host.hap.Characteristic.AirQuality;
@@ -346,7 +355,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             const isReading = service.UUID !== information;
             for (const characteristic of service.characteristics) {
                 characteristic.onGet(() => {
-                    const isOld = isReading && this.isExpired(this.measuredAt.get(service) ?? this.sampleTime());
+                    const isOld = isReading && this.isExpired(this.shownSince(service));
                     return this.unavailable || isOld ? this.noResponse() : characteristic.value;
                 });
             }

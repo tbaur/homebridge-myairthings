@@ -87,7 +87,7 @@ A poll that returns no sample for a monitor changes nothing: the last sample sta
 
 When a new sample does not have a reading that an earlier sample had, the last number stays and its service is inactive until a sample has the reading again. For a number on the Air Quality service, such as PM2.5, the Air Quality service is inactive. The tile still rates the readings that the new sample has. A temperature, humidity, carbon dioxide, light or battery sensor whose own number is older than 24 hours shows No Response, while the others go on. A number on the Air Quality service stays, inactive, so that one failed sensor does not hide the rating.
 
-A restart changes none of this. The plugin keeps each monitor's last sample with its accessory, and the age of that sample decides. If what was stored for an accessory cannot be read, the accessory shows No Response until Airthings answers.
+A restart changes none of this. The plugin keeps each monitor's last sample with its accessory, and when each number was measured, and those ages decide. A number whose age is not known shows No Response. If what was stored for an accessory cannot be read, the accessory shows No Response until Airthings answers.
 
 ## Removal
 
@@ -96,7 +96,7 @@ An accessory is removed only when three device lists in a row leave the monitor 
 These never remove an accessory:
 
 - A failed poll.
-- An empty device list. If you removed your last monitor from the account, remove its accessory in the Homebridge settings.
+- An empty device list, for one account or for all of them. If you removed the last monitor from an account, remove its accessory in the Homebridge settings.
 - A list with a device that has no readable serial number, or with an account that has no usable id. The missing monitor could be that one, so the list does not count.
 
 ## Logs
@@ -165,7 +165,7 @@ Each condition opens a PagerDuty alert while it is present and resolves it when 
 | `cloud-offline` | error | Three polls in a row could not reach Airthings |
 | `stale.<serial>` | warning | Airthings answers, but that monitor has no sample newer than three hours. The serial is lowercase |
 
-While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, its `stale.<serial>` page resolves with the next device list, even if it was removed while Homebridge was down.
+While `auth-failed` or `cloud-offline` is active, every `stale.<serial>` signal is off, so one outage is one page. A rate limit neither opens nor clears a page. Shutting down Homebridge does not clear a page. When a monitor leaves your Airthings account, its `stale.<serial>` page resolves when [its accessory is removed](#removal). A page for a monitor that has no accessory resolves with the next device list.
 
 ## Troubleshooting
 

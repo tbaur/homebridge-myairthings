@@ -94,6 +94,11 @@ describe('names and context', () => {
     expect(parseAccessoryContext({ serialNumber: '2960000001' })?.reading).toBeUndefined()
     expect(parseAccessoryContext({ serialNumber: '2960000001', reading: { co2Ppm: 0, temperatureC: '21', lux: null, other: 1 } })?.reading)
       .toEqual({ co2Ppm: 0 })
+    expect(parseAccessoryContext({ serialNumber: '2960000001', accountId: 7, times: { arrivedAt: '1', measuredAt: { co2Ppm: 5, lux: null, other: 1 } } }))
+      .toMatchObject({ accountId: undefined, times: { arrivedAt: undefined, measuredAt: { co2Ppm: 5 } } })
+    for (const times of [undefined, null, 'x', { measuredAt: [] }]) {
+      expect(parseAccessoryContext({ serialNumber: '2960000001', times })?.times.measuredAt).toEqual({})
+    }
   })
 })
 

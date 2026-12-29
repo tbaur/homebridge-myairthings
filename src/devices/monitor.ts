@@ -15,7 +15,7 @@ import type { CharacteristicValue, HAP, PlatformAccessory, Service } from 'homeb
 import { airQuality } from '../readings/quality'
 import { inactiveReason, isFresh } from '../readings/sample'
 import { EXPIRED_AFTER_MS, LOW_BATTERY_PERCENT, STALE_AFTER_MS } from '../settings'
-import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types'
+import type { AirQualityWord, DeviceThresholds, NormalizedReading, ReadingNumbers, ReadingTimes, SensorPlan } from '../types'
 import { BaseAccessory, type CharacteristicKey, type MonitorInit } from './base-accessory'
 import {
   ensureCustom,
@@ -60,19 +60,18 @@ export class MonitorAccessory extends BaseAccessory {
   private readonly given = new Set<CharacteristicKey>()
   private thresholds?: DeviceThresholds
   private services?: ArrangedServices
-  private readonly serialNumber: string
+  readonly serialNumber: string
   private staleTimer?: ReturnType<typeof setTimeout>
   private inactiveLogged = false
   private expiredLogged = false
-  private readonly startedAt = Date.now()
-  /** When the latest sample arrived. Stands in for a timestamp that is missing or ahead of this clock. */
-  private arrivedAt = this.startedAt
-  /** When the number that a service is there for was measured, for the services with one such number. */
-  private readonly measuredAt = new Map<Service, number>()
+  private readonly times: ReadingTimes
+  /** The number that a service is there for, for the services with one such number. */
+  private readonly mainNumber = new Map<Service, keyof ReadingNumbers>()
 
-  constructor(init: MonitorInit) {
+  constructor(init: MonitorInit & { times?: ReadingTimes }) {
     super(init)
     this.serialNumber = init.serialNumber
+    this.times = init.times ?? { measuredAt: {} }
     this.answerReads()
   }
 
@@ -82,7 +81,7 @@ export class MonitorAccessory extends BaseAccessory {
     this.reading = update.reading
     this.sampled = update.sampled === true
     if (this.sampled) {
-      this.arrivedAt = Date.now()
+      this.times.arrivedAt = Date.now()
     }
     this.thresholds = update.thresholds
     this.services = arrangeServices({
@@ -123,6 +122,11 @@ export class MonitorAccessory extends BaseAccessory {
   /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
   heldReading(now: number): NormalizedReading {
     return { ...this.reading, active: isFresh(this.reading.recordedAt, now) }
+  }
+
+  /** How old the numbers are, for the accessory cache. */
+  readingTimes(): ReadingTimes {
+    return this.times
   }
 
   /** True when the latest sample is still inside the freshness window. */
@@ -171,25 +175,26 @@ export class MonitorAccessory extends BaseAccessory {
   }
 
   /** When the latest sample was measured, or when it arrived if it does not say. */
-  private sampleTime(): number {
+  private sampleTime(): number | undefined {
     const { recordedAt } = this.reading
-    return recordedAt === undefined ? this.arrivedAt : Math.min(recordedAt, this.arrivedAt)
+    const { arrivedAt } = this.times
+    return recordedAt === undefined ? arrivedAt : Math.min(recordedAt, arrivedAt ?? recordedAt)
   }
 
-  private isExpired(measuredAt: number): boolean {
-    return Date.now() - measuredAt > EXPIRED_AFTER_MS
+  /** A number whose age is not known counts as expired: it can be one that no sample gave. */
+  private isExpired(measuredAt: number | undefined): boolean {
+    return measuredAt === undefined || Date.now() - measuredAt > EXPIRED_AFTER_MS
   }
 
   /**
    * Remember how old a service's number is. It keeps its age while later
-   * samples come without it, such as after one sensor failed. A number from
-   * before a restart whose age is not known counts from the restart.
+   * samples come without it, such as after one sensor failed, and through a
+   * restart.
    */
-  private noteMeasured(service: Service, isInSample: boolean): void {
-    if (isInSample) {
-      this.measuredAt.set(service, this.sampleTime())
-    } else if (!this.measuredAt.has(service)) {
-      this.measuredAt.set(service, this.startedAt)
+  private noteMeasured(service: Service, field: keyof ReadingNumbers): void {
+    this.mainNumber.set(service, field)
+    if (this.reading[field] !== undefined) {
+      this.times.measuredAt[field] = this.sampleTime()
     }
   }
 
@@ -258,7 +263,7 @@ export class MonitorAccessory extends BaseAccessory {
     if (celsius !== undefined) {
       this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100))
     }
-    this.noteMeasured(service, celsius !== undefined)
+    this.noteMeasured(service, 'temperatureC')
     this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent)
   }
 
@@ -271,7 +276,7 @@ export class MonitorAccessory extends BaseAccessory {
     if (percent !== undefined) {
       this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100))
     }
-    this.noteMeasured(service, percent !== undefined)
+    this.noteMeasured(service, 'humidityPercent')
     this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined)
   }
 
@@ -288,7 +293,7 @@ export class MonitorAccessory extends BaseAccessory {
       this.publish(service, Characteristic.CarbonDioxideDetected, detected)
       this.publish(service, Characteristic.CarbonDioxideLevel, clamp(ppm, 0, 100_000))
     }
-    this.noteMeasured(service, ppm !== undefined)
+    this.noteMeasured(service, 'co2Ppm')
     this.publish(service, Characteristic.StatusActive, this.reading.active && ppm !== undefined)
   }
 
@@ -301,7 +306,7 @@ export class MonitorAccessory extends BaseAccessory {
     if (lux !== undefined) {
       this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000))
     }
-    this.noteMeasured(service, lux !== undefined)
+    this.noteMeasured(service, 'lux')
     this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined)
   }
 
@@ -309,7 +314,7 @@ export class MonitorAccessory extends BaseAccessory {
     if (service === undefined) {
       return
     }
-    this.noteMeasured(service, this.reading.batteryPercent !== undefined)
+    this.noteMeasured(service, 'batteryPercent')
     if (this.reading.batteryPercent === undefined) {
       return
     }
@@ -354,10 +359,11 @@ export class MonitorAccessory extends BaseAccessory {
       if (shown === undefined) {
         return true
       }
-      if (shown.value !== 0 || this.given.has(characteristic)) {
+      if ((shown.value !== 0 && shown.value !== null) || this.given.has(characteristic)) {
         return false
       }
-      // No sample gave this 0. An earlier version added the number before it had a value.
+      // No sample gave this. An earlier version added the number before it had
+      // a value: HomeKit's own then start at 0, and Eve's hold null.
       if (this.sampled) {
         service.removeCharacteristic(shown)
       }
@@ -372,6 +378,12 @@ export class MonitorAccessory extends BaseAccessory {
     this.publish(service, characteristic, next)
     this.given.add(characteristic)
     return true
+  }
+
+  /** When what a service shows was measured. */
+  private shownSince(service: Service): number | undefined {
+    const field = this.mainNumber.get(service)
+    return field === undefined ? this.sampleTime() : this.times.measuredAt[field]
   }
 
   private qualityValue(word: AirQualityWord): CharacteristicValue {
@@ -402,7 +414,7 @@ export class MonitorAccessory extends BaseAccessory {
       const isReading = service.UUID !== information
       for (const characteristic of service.characteristics) {
         characteristic.onGet(() => {
-          const isOld = isReading && this.isExpired(this.measuredAt.get(service) ?? this.sampleTime())
+          const isOld = isReading && this.isExpired(this.shownSince(service))
           return this.unavailable || isOld ? this.noResponse() : characteristic.value
         })
       }

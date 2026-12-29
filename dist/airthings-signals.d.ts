@@ -16,8 +16,8 @@ import type { PagerDutySignalsOptions, SignalState } from './pagerduty-signals';
 export declare const PAGERDUTY_STARTUP_LOG = "homebridge-pagerduty support is enabled (auth-failed, cloud-offline, stale.<serial>)";
 export declare const SIGNAL_AUTH_FAILED = "auth-failed";
 export declare const SIGNAL_CLOUD_OFFLINE = "cloud-offline";
-export declare const AUTH_FAILED_SUMMARY = "Airthings rejected the API client. HomeKit is showing the last readings until the client id and secret work again.";
-export declare const CLOUD_OFFLINE_SUMMARY = "Homebridge has not reached Airthings. The monitors are showing their last readings.";
+export declare const AUTH_FAILED_SUMMARY = "Airthings rejected the API client. The monitors get no new readings until the client id and secret work again.";
+export declare const CLOUD_OFFLINE_SUMMARY = "Homebridge has not reached Airthings. The monitors get no new readings until it does.";
 export interface SignalWriter {
     write(signal: string, state: SignalState): void;
     clearExcept(signals: Iterable<string>): void;

@@ -10,11 +10,11 @@
 import { Accessory, Characteristic, Formats, HAPStatus, HapStatusError, Perms, Service, uuid } from '@homebridge/hap-nodejs'
 import type { API, HAP, Logging, PlatformAccessory } from 'homebridge'
 
-import { MOLD, PM1, PRESSURE, RADON_LONG, RADON_SHORT, SOUND, VOC_PPB } from '../../../src/devices/eve'
+import { ensureCustom, MOLD, PM1, PRESSURE, RADON_LONG, RADON_SHORT, SOUND, VOC_PPB, VOC_PPB_SPEC } from '../../../src/devices/eve'
 import type { AccessoryHost } from '../../../src/devices/host'
 import { MonitorAccessory } from '../../../src/devices/monitor'
 import { EXPIRED_AFTER_MS, STALE_AFTER_MS } from '../../../src/settings'
-import type { NormalizedReading } from '../../../src/types'
+import type { NormalizedReading, ReadingTimes } from '../../../src/types'
 
 const SERIAL = '2960000001'
 
@@ -158,6 +158,7 @@ describe('MonitorAccessory', () => {
     monitor.sync({
       sensors: ['radonShortTermAvg'],
       battery: false,
+      sampled: true,
       reading: reading({ radonShortBq: undefined, active: false, recordedAt: undefined }),
     })
     expect(air?.getCharacteristic(RADON_SHORT)?.value).toBe(40)
@@ -224,6 +225,31 @@ describe('MonitorAccessory', () => {
     expect(air.testCharacteristic(Characteristic.PM2_5Density)).toBe(false)
     expect(air.getCharacteristic(Characteristic.VOCDensity).value).toBe(20)
     expect(air.getCharacteristic(Characteristic.StatusActive).value).toBe(false)
+  })
+
+  it('stays active beside an Eve number that never had a value, and takes it off', () => {
+    const device = accessory()
+    const air = device.addService(Service.AirQualitySensor)
+    // An earlier version added it as soon as the device list named the sensor.
+    ensureCustom(air, host(expired).hap, VOC_PPB_SPEC)
+    expect(air.getCharacteristic(VOC_PPB)?.value).toBeNull()
+    const monitor = new MonitorAccessory({
+      host: host(expired),
+      accessory: device,
+      displayName: 'Zone One',
+      model: 'View Plus',
+      serialNumber: SERIAL,
+      unavailable: false,
+    })
+    const sensors = ['radonShortTermAvg', 'voc']
+    const partial = reading({ vocMicrograms: undefined, vocPpb: undefined })
+
+    monitor.sync({ sensors, battery: false, reading: partial })
+    expect(air.getCharacteristic(Characteristic.StatusActive).value).toBe(true)
+
+    monitor.sync({ sensors, battery: false, reading: partial, sampled: true })
+    expect(air.getCharacteristic(Characteristic.StatusActive).value).toBe(true)
+    expect(air.testCharacteristic(VOC_PPB)).toBe(false)
   })
 
   it('does not publish pressure until a sample includes it', () => {
@@ -318,9 +344,10 @@ describe('MonitorAccessory', () => {
     let device: PlatformAccessory
     let lines: string[]
 
-    function build(): MonitorAccessory {
+    function build(times?: ReadingTimes): MonitorAccessory {
       const hap = { Service, Characteristic, Formats, Perms, uuid, HapStatusError, HAPStatus } as unknown as HAP
-      device = accessory()
+      // A restart keeps the accessory and what HomeKit last held.
+      device = times === undefined ? accessory() : device
       lines = []
       return new MonitorAccessory({
         host: { ...host(expired, lines), hap, api: { hap } as unknown as API },
@@ -329,6 +356,7 @@ describe('MonitorAccessory', () => {
         model: 'View Plus',
         serialNumber: SERIAL,
         unavailable: false,
+        times,
       })
     }
 
@@ -404,6 +432,45 @@ describe('MonitorAccessory', () => {
       const [quality, temperature, carbonDioxide, battery] = await reads()
       expect(temperature).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
       expect([quality, carbonDioxide, battery]).toEqual([live[0], live[2], live[3]])
+    })
+
+    it('keeps the age of a stopped sensor through a restart', async () => {
+      const first = build()
+      const started = Date.now()
+      first.sync({ sensors, battery: true, sampled: true, reading: reading({ recordedAt: started }) })
+      jest.setSystemTime(started + EXPIRED_AFTER_MS + 1)
+      const partial = reading({ recordedAt: Date.now(), temperatureC: undefined })
+      first.sync({ sensors, battery: true, sampled: true, reading: partial })
+      first.release()
+
+      build(first.readingTimes()).sync({ sensors, battery: true, reading: partial })
+
+      const [quality, temperature, carbonDioxide, battery] = await reads()
+      expect(temperature).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      expect([quality, carbonDioxide, battery]).toEqual([live[0], live[2], live[3]])
+    })
+
+    it('keeps the age of a sample with no timestamp through a restart', async () => {
+      const first = build()
+      const arrived = Date.now()
+      const undated = reading({ active: false, recordedAt: undefined })
+      first.sync({ sensors, battery: true, sampled: true, reading: undated })
+
+      jest.setSystemTime(arrived + EXPIRED_AFTER_MS)
+      build(first.readingTimes()).sync({ sensors, battery: true, reading: undated })
+      expect(await reads()).not.toContain(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      jest.setSystemTime(arrived + EXPIRED_AFTER_MS + 1)
+      expect(await reads()).toEqual(none)
+    })
+
+    it('is not made up for a CO2 state that no sample gave', async () => {
+      const monitor = build()
+      device.addService(Service.CarbonDioxideSensor)
+      monitor.sync({ sensors, battery: true, reading: reading({ co2Ppm: undefined }) })
+
+      const [, temperature, carbonDioxide] = await reads()
+      expect(carbonDioxide).toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+      expect(temperature).toBe(21)
     })
 
     it('does not touch the name, model or serial number', async () => {

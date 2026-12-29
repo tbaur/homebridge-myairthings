@@ -32,43 +32,52 @@ function parseAccessoryContext(value) {
     if (!isRecord(value)) {
         return undefined;
     }
-    const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, reading, thresholds } = value;
+    const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds } = value;
     if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
         return undefined;
     }
     return {
         serialNumber,
+        accountId: typeof accountId === 'string' ? accountId : undefined,
         deviceType: typeof deviceType === 'string' ? deviceType : '',
         productName: typeof productName === 'string' && productName.length > 0 ? productName : undefined,
         sensors: Array.isArray(sensors) ? sensors.filter((sensor) => typeof sensor === 'string') : [],
         reportsBattery: reportsBattery === true,
-        recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
+        recordedAt: finiteNumber(recordedAt),
         reading: isRecord(reading) ? readingNumbers(reading) : undefined,
+        times: isRecord(times)
+            ? { arrivedAt: finiteNumber(times.arrivedAt), measuredAt: isRecord(times.measuredAt) ? readingNumbers(times.measuredAt) : {} }
+            : { measuredAt: {} },
         thresholds: (0, thresholds_1.parseStoredThresholds)(thresholds),
     };
 }
 function readingNumbers(value) {
     const numbers = {};
     for (const field of READING_FIELDS) {
-        const number = value[field];
-        if (typeof number === 'number' && Number.isFinite(number)) {
+        const number = finiteNumber(value[field]);
+        if (number !== undefined) {
             numbers[field] = number;
         }
     }
     return numbers;
 }
+function finiteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-function writeContext(accessory, snapshot, reportsBattery) {
+function writeContext(accessory, snapshot, reportsBattery, times) {
     const context = {
         serialNumber: snapshot.serialNumber,
+        accountId: snapshot.accountId,
         deviceType: snapshot.type,
         productName: snapshot.productName,
         sensors: [...snapshot.sensors],
         reportsBattery,
         recordedAt: snapshot.reading.recordedAt,
         reading: readingNumbers({ ...snapshot.reading }),
+        times: { arrivedAt: times.arrivedAt, measuredAt: { ...times.measuredAt } },
         thresholds: snapshot.thresholds,
     };
     accessory.context = context;

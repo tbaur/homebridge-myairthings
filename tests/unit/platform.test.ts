@@ -27,7 +27,7 @@ import {
 import { ensureCustom, PRESSURE, RADON_SHORT, RADON_SHORT_SPEC } from '../../src/devices/eve'
 import { AirthingsPlatform } from '../../src/platform'
 import { PagerDutySignals } from '../../src/pagerduty-signals'
-import { PLUGIN_NAME, readPluginVersion, STALE_AFTER_MS, UUID_PREFIX } from '../../src/settings'
+import { EXPIRED_AFTER_MS, PLUGIN_NAME, readPluginVersion, STALE_AFTER_MS, UUID_PREFIX } from '../../src/settings'
 import { fakeClientId, fakeClientSecret } from '../helpers/secrets'
 
 jest.mock('../../src/api/http', () => {
@@ -803,6 +803,31 @@ describe('AirthingsPlatform', () => {
       api.emit('shutdown')
     })
 
+    it('never removes an accessory because one of two accounts has an empty list', async () => {
+      const SECOND = '00000000-0000-0000-0000-000000000002'
+      const second = { current: devices.splice(1) }
+      const current = transport.getMockImplementation()
+      transport.mockImplementation(async (request) => {
+        if (request.url.endsWith('/accounts')) {
+          return { status: 200, body: JSON.stringify({ accounts: [{ id: ACCOUNT }, { id: SECOND }] }), headers: {} }
+        }
+        if (request.url.includes(SECOND) && request.url.endsWith('/devices')) {
+          return { status: 200, body: JSON.stringify({ devices: second.current }), headers: {} }
+        }
+        return current?.(request) ?? { status: 500, body: '', headers: {} }
+      })
+      const { api, nextList } = await start()
+      second.current = []
+      for (let list = 0; list < 5; list += 1) {
+        await nextList()
+      }
+      expect(removed).toHaveLength(0)
+      expect(lines.filter((line) => line.includes('listed no monitors'))).toEqual([
+        'warn Airthings listed no monitors for one account. 1 accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings',
+      ])
+      api.emit('shutdown')
+    })
+
     it.each([
       ['a record that is not readable', null],
       ['a record with no serial number', { name: 'Zone Two', type: 'VIEW_RADON', sensors: ['temp'] }],
@@ -925,6 +950,33 @@ describe('AirthingsPlatform', () => {
         const air = cached.getService(Service.AirQualitySensor)
         expect(air?.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.UNKNOWN)
         expect(active(air)).toBe(false)
+        second.api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('shows No Response after a restart too, once it is older than 24 hours', async () => {
+      jest.useFakeTimers()
+      try {
+        answerWith([{ sensorType: 'temp', value: 21, unit: 'c' }, { sensorType: 'humidity', value: 40, unit: 'pct' }])
+        const first = start()
+        await first.platform.settled()
+        answerWith([{ sensorType: 'humidity', value: 40, unit: 'pct' }])
+        await jest.advanceTimersByTimeAsync(EXPIRED_AFTER_MS + 300_000)
+        await first.platform.settled()
+        first.api.emit('shutdown')
+        const cached = registered[0]!
+        cached.context = JSON.parse(JSON.stringify(cached.context)) as Record<string, unknown>
+
+        transport.mockImplementation(async () => ({ status: 500, body: '', headers: {} }))
+        const second = start(cached)
+        await second.platform.settled()
+
+        await expect(cached.getService(Service.TemperatureSensor)?.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest())
+          .rejects.toBe(HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+        await expect(cached.getService(Service.HumiditySensor)?.getCharacteristic(Characteristic.CurrentRelativeHumidity).handleGetRequest())
+          .resolves.toBe(40)
         second.api.emit('shutdown')
       } finally {
         jest.useRealTimers()
@@ -1219,6 +1271,54 @@ describe('AirthingsPlatform', () => {
         expect(active(PLUS)).toBe(0)
         api.emit('shutdown')
       } finally {
+        rmSync(storagePath, { recursive: true, force: true })
+      }
+    })
+
+    it.each([
+      ['its accessory is removed', 1, [1, 1, 0]],
+      ['it reports again, when the list is empty', 0, [1, 1, 1]],
+    ])('keeps the page of a stale monitor that a list leaves out until %s', async (_label, left, expected) => {
+      jest.useFakeTimers()
+      const storagePath = mkdtempSync(join(tmpdir(), 'airthings-signals-'))
+      try {
+        const old = new Date(Date.now() - STALE_AFTER_MS - 1).toISOString()
+        const current = transport.getMockImplementation()
+        transport.mockImplementation(async (request) => {
+          const answer = await current?.(request) ?? { status: 500, body: '', headers: {} }
+          if (!request.url.includes('/sensors')) {
+            return answer
+          }
+          const page = JSON.parse(answer.body) as { results: Array<{ serialNumber: string, recorded: string }> }
+          for (const result of page.results.filter((item) => item.serialNumber === RADON)) {
+            result.recorded = old
+          }
+          return { ...answer, body: JSON.stringify(page) }
+        })
+        const api = bridge(storagePath)
+        const platform = new AirthingsPlatform(log(), {
+          platform: 'MyAirthings',
+          name: 'MyAirthings',
+          clientId: fakeClientId(),
+          clientSecret: fakeClientSecret(),
+          pagerdutySignals: true,
+        }, api)
+        api.emit('didFinishLaunching')
+        await platform.settled()
+        const page = () => readRows(storagePath).find((row) => row.signal === staleSignalName(RADON))?.active
+        expect(page()).toBe(1)
+
+        devices.splice(left)
+        const pages: unknown[] = []
+        for (let list = 0; list < 3; list += 1) {
+          await jest.advanceTimersByTimeAsync(300_000 * 6)
+          await platform.settled()
+          pages.push(page())
+        }
+        expect(pages).toEqual(expected)
+        api.emit('shutdown')
+      } finally {
+        jest.useRealTimers()
         rmSync(storagePath, { recursive: true, force: true })
       }
     })

@@ -24,7 +24,7 @@ The plugin reads `serialNumber`, `name`, `type`, `productName`, and `sensors` fr
 
 - `serialNumber` is the accessory's identity. The HomeKit UUID is generated from `homebridge-myairthings:` plus the serial in lowercase. A serial must be 4 to 32 letters or digits, or the device is skipped and logged.
 - `productName`, such as Corentium Home 2, is the model. When it is missing, the model comes from `type`: `VIEW_PLUS` becomes View Plus. Some types are internal code names, such as `RAVEN_RADON` for the Corentium Home 2, so `productName` comes first.
-- `sensors` decides which services the accessory gets. An empty list means nothing to publish. When the field is missing, the previous list for that serial is kept. A device with no recognized sensor is not published.
+- `sensors` decides which services the accessory gets. An empty list means nothing to publish. When the field is missing, the previous list for that serial is kept, also through a restart. A device with no recognized sensor is not published.
 
 An account with no usable id is skipped and logged. When an account was skipped, or a device had no readable serial, the list is not complete. An incomplete list never counts toward [removing an accessory](README-DETAILED.md#removal).
 

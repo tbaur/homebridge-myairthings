@@ -110,6 +110,13 @@ export interface NormalizedReading {
 }
 /** The numbers of a reading, without its time. */
 export type ReadingNumbers = Omit<NormalizedReading, 'active' | 'recordedAt'>;
+/** How old the numbers on an accessory are. Kept with it, so a restart does not make one look newer. */
+export interface ReadingTimes {
+    /** When the latest sample arrived. Stands in for a sample time that is missing or ahead of this clock. */
+    arrivedAt?: number;
+    /** When each number was measured that a service is there for. One that is not here has no known age. */
+    measuredAt: ReadingNumbers;
+}
 /** A monitor the platform can publish, with its latest reading if we have one. */
 export interface MonitorSnapshot {
     accountId: string;
@@ -145,6 +152,8 @@ export interface CloudView {
     monitors: readonly MonitorSnapshot[];
     /** Every serial in the device list, including ones this plugin does not publish. */
     listedSerials: readonly string[];
+    /** Every account that the device list has a monitor for. */
+    listedAccounts: readonly string[];
     /** True when this poll refreshed the device list and could read all of it, so a monitor that is absent was left out. */
     deviceListFresh: boolean;
     ignored: readonly string[];
@@ -152,6 +161,8 @@ export interface CloudView {
 /** Cached on the Homebridge accessory. The serial number is the identity. */
 export interface AccessoryContext {
     serialNumber: string;
+    /** Undefined on an accessory stored by an earlier version. */
+    accountId?: string;
     deviceType: string;
     /** So a restart shows the same model before the first poll. */
     productName?: string;
@@ -165,6 +176,7 @@ export interface AccessoryContext {
      * did not have. Undefined on an accessory stored by an earlier version.
      */
     reading?: ReadingNumbers;
+    times: ReadingTimes;
     /** The last ranges read, so a restart rates the tile the same way before the first poll. */
     thresholds?: DeviceThresholds;
 }

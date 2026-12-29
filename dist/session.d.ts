@@ -22,6 +22,8 @@ interface SessionOptions {
     client: CloudClient;
     log: PluginLogger;
     intervalMs: number;
+    /** The sensors that an earlier run stored for a monitor, for a device list that comes without them. */
+    storedSensors?: (serialNumber: string) => readonly string[] | undefined;
     now?: () => number;
 }
 /** Polls Airthings and turns failures into a wait, not a tight loop. */
@@ -50,6 +52,8 @@ export declare class CloudSession {
     abort(): void;
     poll(): Promise<PollOutcome>;
     private load;
+    /** A device without its sensor list keeps the one it had, in this run or in the accessory cache. */
+    private retainSensors;
     /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
     private refreshThresholds;
     private budgetAllowsThresholds;

@@ -66,6 +66,8 @@ interface SessionOptions {
   client: CloudClient
   log: PluginLogger
   intervalMs: number
+  /** The sensors that an earlier run stored for a monitor, for a device list that comes without them. */
+  storedSensors?: (serialNumber: string) => readonly string[] | undefined
   now?: () => number
 }
 
@@ -126,7 +128,7 @@ export class CloudSession {
   private async load(): Promise<CloudView> {
     if (this.devices === undefined || this.polls % DEVICE_LIST_EVERY === 0) {
       try {
-        const listed = retainSensors(await this.options.client.listDevices(), this.devices)
+        const listed = this.retainSensors(await this.options.client.listDevices())
         this.devices = dedupe(listed, this.options.log)
         this.listUnreported = this.options.client.deviceListComplete?.() ?? true
         this.polls = 0
@@ -153,12 +155,25 @@ export class CloudSession {
       deviceListFresh,
       ignored: batch.ignored,
       listedSerials: this.devices.map((device) => device.serialNumber),
+      listedAccounts: this.devices.map((device) => device.accountId),
       monitors: this.devices.flatMap((device) => publishable(
         device,
         batch.readings,
         this.thresholds.get(device.serialNumber)?.thresholds,
       )),
     }
+  }
+
+  /** A device without its sensor list keeps the one it had, in this run or in the accessory cache. */
+  private retainSensors(incoming: readonly ListedDevice[]): ListedDevice[] {
+    const prior = new Map((this.devices ?? []).map((device) => [device.serialNumber, device.sensors]))
+    return incoming.map((device) => {
+      if (!device.sensorsOmitted) {
+        return device
+      }
+      const kept = prior.get(device.serialNumber) ?? this.options.storedSensors?.(device.serialNumber)
+      return kept === undefined ? { ...device, sensors: [] } : { ...device, sensors: kept, sensorsOmitted: false }
+    })
   }
 
   /** Read the rating ranges of each monitor whose tile they rate, when they are due. */
@@ -397,20 +412,6 @@ function countsAsOutage(error: unknown): boolean {
     return error.status >= 500 || error.status === 408
   }
   return false
-}
-
-function retainSensors(incoming: readonly ListedDevice[], previous: readonly ListedDevice[] | undefined): ListedDevice[] {
-  const prior = new Map((previous ?? []).map((device) => [device.serialNumber, device]))
-  return incoming.map((device) => {
-    if (!device.sensorsOmitted) {
-      return device
-    }
-    const kept = prior.get(device.serialNumber)
-    if (kept === undefined) {
-      return { ...device, sensors: [] }
-    }
-    return { ...device, sensors: kept.sensors, sensorsOmitted: false }
-  })
 }
 
 function dedupe(devices: readonly ListedDevice[], log: PluginLogger): ListedDevice[] {

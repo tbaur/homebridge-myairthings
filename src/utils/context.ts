@@ -10,7 +10,7 @@
 import type { PlatformAccessory } from 'homebridge'
 
 import { parseStoredThresholds } from '../readings/thresholds'
-import type { AccessoryContext, MonitorSnapshot, ReadingNumbers } from '../types'
+import type { AccessoryContext, MonitorSnapshot, ReadingNumbers, ReadingTimes } from '../types'
 
 const READING_FIELDS: readonly (keyof ReadingNumbers)[] = [
   'batteryPercent',
@@ -34,18 +34,22 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
   if (!isRecord(value)) {
     return undefined
   }
-  const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, reading, thresholds } = value
+  const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds } = value
   if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return undefined
   }
   return {
     serialNumber,
+    accountId: typeof accountId === 'string' ? accountId : undefined,
     deviceType: typeof deviceType === 'string' ? deviceType : '',
     productName: typeof productName === 'string' && productName.length > 0 ? productName : undefined,
     sensors: Array.isArray(sensors) ? sensors.filter((sensor): sensor is string => typeof sensor === 'string') : [],
     reportsBattery: reportsBattery === true,
-    recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
+    recordedAt: finiteNumber(recordedAt),
     reading: isRecord(reading) ? readingNumbers(reading) : undefined,
+    times: isRecord(times)
+      ? { arrivedAt: finiteNumber(times.arrivedAt), measuredAt: isRecord(times.measuredAt) ? readingNumbers(times.measuredAt) : {} }
+      : { measuredAt: {} },
     thresholds: parseStoredThresholds(thresholds),
   }
 }
@@ -53,27 +57,38 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
 function readingNumbers(value: Readonly<Record<string, unknown>>): ReadingNumbers {
   const numbers: ReadingNumbers = {}
   for (const field of READING_FIELDS) {
-    const number = value[field]
-    if (typeof number === 'number' && Number.isFinite(number)) {
+    const number = finiteNumber(value[field])
+    if (number !== undefined) {
       numbers[field] = number
     }
   }
   return numbers
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnapshot, reportsBattery: boolean): void {
+export function writeContext(
+  accessory: PlatformAccessory,
+  snapshot: MonitorSnapshot,
+  reportsBattery: boolean,
+  times: ReadingTimes,
+): void {
   const context: AccessoryContext = {
     serialNumber: snapshot.serialNumber,
+    accountId: snapshot.accountId,
     deviceType: snapshot.type,
     productName: snapshot.productName,
     sensors: [...snapshot.sensors],
     reportsBattery,
     recordedAt: snapshot.reading.recordedAt,
     reading: readingNumbers({ ...snapshot.reading }),
+    times: { arrivedAt: times.arrivedAt, measuredAt: { ...times.measuredAt } },
     thresholds: snapshot.thresholds,
   }
   accessory.context = context

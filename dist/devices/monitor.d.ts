@@ -10,7 +10,7 @@
  * waits on the network.
  */
 import type { HAP, PlatformAccessory } from 'homebridge';
-import type { DeviceThresholds, NormalizedReading } from '../types';
+import type { DeviceThresholds, NormalizedReading, ReadingTimes } from '../types';
 import { BaseAccessory, type MonitorInit } from './base-accessory';
 export interface MonitorUpdate {
     sensors: readonly string[];
@@ -30,16 +30,16 @@ export declare class MonitorAccessory extends BaseAccessory {
     private readonly given;
     private thresholds?;
     private services?;
-    private readonly serialNumber;
+    readonly serialNumber: string;
     private staleTimer?;
     private inactiveLogged;
     private expiredLogged;
-    private readonly startedAt;
-    /** When the latest sample arrived. Stands in for a timestamp that is missing or ahead of this clock. */
-    private arrivedAt;
-    /** When the number that a service is there for was measured, for the services with one such number. */
-    private readonly measuredAt;
-    constructor(init: MonitorInit);
+    private readonly times;
+    /** The number that a service is there for, for the services with one such number. */
+    private readonly mainNumber;
+    constructor(init: MonitorInit & {
+        times?: ReadingTimes;
+    });
     /** Rebuild services to match the sensor list, then publish the reading. */
     sync(update: MonitorUpdate): void;
     /** Stop the stale timer. The accessory is about to be removed or replaced. */
@@ -48,6 +48,8 @@ export declare class MonitorAccessory extends BaseAccessory {
     markStale(reason?: string): void;
     /** The last reading, judged by its own age. A poll that had no sample for this monitor does not change it. */
     heldReading(now: number): NormalizedReading;
+    /** How old the numbers are, for the accessory cache. */
+    readingTimes(): ReadingTimes;
     /** True when the latest sample is still inside the freshness window. */
     isLive(): boolean;
     private armStale;
@@ -55,11 +57,12 @@ export declare class MonitorAccessory extends BaseAccessory {
     private noteExpired;
     /** When the latest sample was measured, or when it arrived if it does not say. */
     private sampleTime;
+    /** A number whose age is not known counts as expired: it can be one that no sample gave. */
     private isExpired;
     /**
      * Remember how old a service's number is. It keeps its age while later
-     * samples come without it, such as after one sensor failed. A number from
-     * before a restart whose age is not known counts from the restart.
+     * samples come without it, such as after one sensor failed, and through a
+     * restart.
      */
     private noteMeasured;
     private clearStaleTimer;
@@ -82,6 +85,8 @@ export declare class MonitorAccessory extends BaseAccessory {
      * on show, because this reading does not have it.
      */
     private publishNumber;
+    /** When what a service shows was measured. */
+    private shownSince;
     private qualityValue;
     /**
      * No Response while unavailable or once the reading has expired, and

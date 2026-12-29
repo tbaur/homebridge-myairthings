@@ -23,10 +23,10 @@ export const SIGNAL_AUTH_FAILED = 'auth-failed'
 export const SIGNAL_CLOUD_OFFLINE = 'cloud-offline'
 
 export const AUTH_FAILED_SUMMARY =
-  'Airthings rejected the API client. HomeKit is showing the last readings until the client id and secret work again.'
+  'Airthings rejected the API client. The monitors get no new readings until the client id and secret work again.'
 
 export const CLOUD_OFFLINE_SUMMARY =
-  'Homebridge has not reached Airthings. The monitors are showing their last readings.'
+  'Homebridge has not reached Airthings. The monitors get no new readings until it does.'
 
 const STALE_SEVERITY: SignalSeverity = 'warning'
 const SIGNAL_NAME = /^[a-z0-9._-]{1,64}$/

@@ -22,8 +22,8 @@ const pagerduty_signals_1 = require("./pagerduty-signals");
 exports.PAGERDUTY_STARTUP_LOG = 'homebridge-pagerduty support is enabled (auth-failed, cloud-offline, stale.<serial>)';
 exports.SIGNAL_AUTH_FAILED = 'auth-failed';
 exports.SIGNAL_CLOUD_OFFLINE = 'cloud-offline';
-exports.AUTH_FAILED_SUMMARY = 'Airthings rejected the API client. HomeKit is showing the last readings until the client id and secret work again.';
-exports.CLOUD_OFFLINE_SUMMARY = 'Homebridge has not reached Airthings. The monitors are showing their last readings.';
+exports.AUTH_FAILED_SUMMARY = 'Airthings rejected the API client. The monitors get no new readings until the client id and secret work again.';
+exports.CLOUD_OFFLINE_SUMMARY = 'Homebridge has not reached Airthings. The monitors get no new readings until it does.';
 const STALE_SEVERITY = 'warning';
 const SIGNAL_NAME = /^[a-z0-9._-]{1,64}$/;
 /** `stale.<serial>`. The serial is lowercased so the store's name check accepts it. */
