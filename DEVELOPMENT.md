@@ -98,7 +98,7 @@ With the `debug` setting on, the plugin logs a summary after each poll. Readings
 
 1. Find the sensor name and unit in [docs/API.md](docs/API.md) or the OpenAPI description.
 2. Recognize the name in `src/readings/plan.ts`, and convert the unit in `src/readings/units.ts`.
-3. If it changes the tile word, change `src/readings/quality.ts`. A monitor that reports radon keeps radon as the word.
+3. If Airthings counts it for the color of a monitor, add it to `src/readings/quality.ts` and its ranges to `src/readings/thresholds.ts`.
 4. Add the service or characteristic in `src/devices/layout.ts` and `src/devices/monitor.ts`. A characteristic HomeKit does not define goes in `src/devices/eve.ts`.
 5. Add tests for the conversion, the plan, and the published value.
 6. Update the tables in [docs/API.md](docs/API.md#samples) and [docs/README-DETAILED.md](docs/README-DETAILED.md#services).

@@ -400,6 +400,7 @@ describe('AirthingsPlatform', () => {
     const plus = registered.find((accessory) => accessory.displayName === 'Zone One')
     expect(plus?.getService(Service.AirQualitySensor)?.getCharacteristic(Characteristic.AirQuality).value)
       .toBe(Characteristic.AirQuality.FAIR)
+    expect(plus?.context.thresholdsVersion).toBe(2)
     expect(plus?.context.thresholds).toEqual({
       radon: [{ to: 30, rating: 'good' }, { from: 30, to: 300, rating: 'fair' }, { from: 300, rating: 'poor' }],
       co2: [{ to: 2000, rating: 'good' }, { from: 2000, rating: 'poor' }],
@@ -452,6 +453,7 @@ describe('AirthingsPlatform', () => {
       sensors: ['radonShortTermAvg'],
       reportsBattery: false,
       thresholds: ranges,
+      thresholdsVersion: 2,
     }
     const platform = new AirthingsPlatform(log(), {
       platform: 'MyAirthings',

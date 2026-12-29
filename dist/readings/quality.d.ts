@@ -10,15 +10,15 @@
  * red: the worst rating of its readings, with the ranges of the Airthings app.
  * Temperature, light, and sound do not count there, so they do not count here.
  *
- * A bad reading always counts. But the tile is only good when no rated sensor of
- * the monitor is missing from the sample, because that one could be the bad one.
+ * A bad reading always counts. But the tile is only good when every rated sensor
+ * of the monitor is known to be, because one that is missing could be the bad one.
  */
 import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types';
 export declare function airQuality(plan: SensorPlan, reading: NormalizedReading, thresholds?: DeviceThresholds): AirQualityWord;
 /**
- * The reading that set the tile's level, for a log line: `radon 160 Bq/m³`.
+ * The reading that moved the tile, for a log line: `radon 160 Bq/m³`.
  *
- * Several readings can share the worst rating. Given the previous sample, the
- * one whose own rating changed is named, since that is the one that moved the tile.
+ * When the tile got worse, that is the reading whose own rating changed to the
+ * worst one. When it improved, it is one that left the old worst rating.
  */
 export declare function qualityCause(reading: NormalizedReading, previous?: NormalizedReading, thresholds?: DeviceThresholds): string | undefined;

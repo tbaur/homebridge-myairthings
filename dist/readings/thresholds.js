@@ -18,6 +18,7 @@ exports.rateWith = rateWith;
 exports.ratedSensors = ratedSensors;
 exports.sameThresholds = sameThresholds;
 exports.parseStoredThresholds = parseStoredThresholds;
+exports.withDefaultHumidity = withDefaultHumidity;
 const units_1 = require("./units");
 /** The sensor types that count for the tile, and the reading each one converts to. */
 const RATED = {
@@ -46,14 +47,14 @@ const RATINGS = {
     GOOD: 'good',
     FAIR: 'fair',
     POOR: 'poor',
+    UNKNOWN: 'unknown',
 };
 const SENSORS = ['radon', 'co2', 'pm25', 'pm1', 'voc', 'humidity'];
 /**
  * The ranges for the sensors that count for the tile, in this plugin's units.
  *
- * A range with a rating other than good, fair, or poor is left out, so its
- * values have no rating. A sensor in a unit that is not converted gets the
- * default ranges, or it would not count at all.
+ * A sensor in a unit that is not converted gets the default ranges, or it would
+ * not count at all.
  */
 function deviceThresholds(rows) {
     const result = {};
@@ -65,16 +66,14 @@ function deviceThresholds(rows) {
         const ranges = [];
         let convertible = true;
         for (const range of row.ranges) {
-            const rating = RATINGS[range.rating.toUpperCase()];
+            const rating = RATINGS[range.rating.toUpperCase()] ?? 'unknown';
             const from = bound(row, range.from, rated.field);
             const to = bound(row, range.to, rated.field);
             if (from === null || to === null) {
                 convertible = false;
                 break;
             }
-            if (rating !== undefined) {
-                ranges.push(withBounds(rating, from, to));
-            }
+            ranges.push(withBounds(rating, from, to));
         }
         const known = convertible ? ranges : exports.DEFAULT_RANGES[rated.sensor];
         if (known !== undefined && known.length > 0) {
@@ -113,6 +112,10 @@ function parseStoredThresholds(value) {
         }
     }
     return ratedSensors(result).length > 0 ? result : undefined;
+}
+/** Adds what a version before 1.4.0 did not read. PM1 has no defaults. */
+function withDefaultHumidity(stored) {
+    return stored && { humidity: exports.DEFAULT_RANGES.humidity, ...stored };
 }
 /**
  * One bound in this plugin's unit. Undefined is no bound. Null means the

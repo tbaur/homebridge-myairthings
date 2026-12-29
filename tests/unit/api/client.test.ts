@@ -108,6 +108,15 @@ describe('parse', () => {
     expect(recordedAtOf({ recordedAt: null, recorded: null })).toBeUndefined()
   })
 
+  it('reads the time of each value, and none when it is not known', () => {
+    const recordedAt = '2026-01-01T00:05:00Z'
+    const sensors = [{ sensorType: 'co2', value: 600, unit: 'ppm', recordedAt }, { sensorType: 'temp', value: 21, unit: 'c', recordedAt: null }]
+    expect(parseSensors(JSON.stringify({ hasNext: false, results: [{ serialNumber: '2960000001', recordedAt, sensors }] }), parseRecordedAt).results[0]?.sensors).toEqual([
+      { sensorType: 'co2', value: 600, unit: 'ppm', recordedAt: Date.parse(recordedAt) },
+      { sensorType: 'temp', value: 21, unit: 'c', recordedAt: undefined },
+    ])
+  })
+
   it('rejects a body that is not the documented shape', () => {
     expect(() => parseToken(JSON.stringify({ access_token: 'bad\ntoken', expires_in: 10 }))).toThrow(ProtocolError)
     expect(() => parseAccounts('{}')).toThrow(ProtocolError)

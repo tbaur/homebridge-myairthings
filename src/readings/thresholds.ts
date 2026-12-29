@@ -12,10 +12,10 @@
  */
 
 import type {
+  AirQualityWord,
   DeviceThresholds,
   NormalizedReading,
   RatedSensor,
-  Rating,
   RatingRange,
   SensorThresholds,
 } from '../types'
@@ -46,10 +46,11 @@ export const DEFAULT_RANGES: DeviceThresholds = {
   ],
 }
 
-const RATINGS: Readonly<Record<string, Rating>> = {
+const RATINGS: Readonly<Record<string, AirQualityWord>> = {
   GOOD: 'good',
   FAIR: 'fair',
   POOR: 'poor',
+  UNKNOWN: 'unknown',
 }
 
 const SENSORS: readonly RatedSensor[] = ['radon', 'co2', 'pm25', 'pm1', 'voc', 'humidity']
@@ -57,9 +58,8 @@ const SENSORS: readonly RatedSensor[] = ['radon', 'co2', 'pm25', 'pm1', 'voc', '
 /**
  * The ranges for the sensors that count for the tile, in this plugin's units.
  *
- * A range with a rating other than good, fair, or poor is left out, so its
- * values have no rating. A sensor in a unit that is not converted gets the
- * default ranges, or it would not count at all.
+ * A sensor in a unit that is not converted gets the default ranges, or it would
+ * not count at all.
  */
 export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThresholds {
   const result: DeviceThresholds = {}
@@ -71,16 +71,14 @@ export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThres
     const ranges: RatingRange[] = []
     let convertible = true
     for (const range of row.ranges) {
-      const rating = RATINGS[range.rating.toUpperCase()]
+      const rating = RATINGS[range.rating.toUpperCase()] ?? 'unknown'
       const from = bound(row, range.from, rated.field)
       const to = bound(row, range.to, rated.field)
       if (from === null || to === null) {
         convertible = false
         break
       }
-      if (rating !== undefined) {
-        ranges.push(withBounds(rating, from, to))
-      }
+      ranges.push(withBounds(rating, from, to))
     }
     const known = convertible ? ranges : DEFAULT_RANGES[rated.sensor]
     if (known !== undefined && known.length > 0) {
@@ -91,7 +89,7 @@ export function deviceThresholds(rows: readonly SensorThresholds[]): DeviceThres
 }
 
 /** The rating of a value, or undefined when no range holds it. */
-export function rateWith(ranges: readonly RatingRange[] | undefined, value: number): Rating | undefined {
+export function rateWith(ranges: readonly RatingRange[] | undefined, value: number): AirQualityWord | undefined {
   return ranges?.find((range) => (range.from === undefined || value >= range.from)
     && (range.to === undefined || value < range.to))?.rating
 }
@@ -123,6 +121,11 @@ export function parseStoredThresholds(value: unknown): DeviceThresholds | undefi
     }
   }
   return ratedSensors(result).length > 0 ? result : undefined
+}
+
+/** Adds what a version before 1.4.0 did not read. PM1 has no defaults. */
+export function withDefaultHumidity(stored: DeviceThresholds | undefined): DeviceThresholds | undefined {
+  return stored && { humidity: DEFAULT_RANGES.humidity, ...stored }
 }
 
 /**
@@ -158,7 +161,7 @@ function finite(value: unknown): number | undefined | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function withBounds(rating: Rating, from: number | undefined, to: number | undefined): RatingRange {
+function withBounds(rating: AirQualityWord, from: number | undefined, to: number | undefined): RatingRange {
   const range: RatingRange = { rating }
   if (from !== undefined) {
     range.from = from

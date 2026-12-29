@@ -70,6 +70,8 @@ export interface SensorValue {
   sensorType: string
   value: number
   unit: string
+  /** When this value was measured. Airthings repeats an older one for a sensor that the latest sample does not have. */
+  recordedAt?: number
 }
 
 /** One sensor's rating ranges, as the thresholds endpoint sends them. */
@@ -196,6 +198,8 @@ export interface AccessoryContext {
   times: ReadingTimes
   /** The last ranges read, so a restart rates the tile the same way before the first poll. */
   thresholds?: DeviceThresholds
+  /** 2 when humidity and PM1 were read too. Undefined on an accessory stored by an earlier version. */
+  thresholdsVersion?: number
 }
 
 /** Which HomeKit and Eve services a sensor list needs. */
@@ -217,9 +221,6 @@ export interface SensorPlan {
 /** HomeKit Air Quality words. Excellent and Inferior are unused: Airthings has three bands. */
 export type AirQualityWord = 'unknown' | 'good' | 'fair' | 'poor'
 
-/** A rating Airthings gives a value. */
-export type Rating = Exclude<AirQualityWord, 'unknown'>
-
 /** The readings that count for the tile. Airthings leaves temperature, light, and sound out of a monitor's color. */
 export type RatedSensor = 'radon' | 'co2' | 'pm25' | 'pm1' | 'voc' | 'humidity'
 
@@ -227,7 +228,8 @@ export type RatedSensor = 'radon' | 'co2' | 'pm25' | 'pm1' | 'voc' | 'humidity'
 export interface RatingRange {
   from?: number
   to?: number
-  rating: Rating
+  /** Unknown for a rating that Airthings added after this version. */
+  rating: AirQualityWord
 }
 
 /**

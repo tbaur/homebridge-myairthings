@@ -115,7 +115,7 @@ class ReadingReporter {
         }
         this.memory.set(input.serialNumber, {
             recordedAt,
-            reading,
+            reading: measured === 'unknown' && previous !== undefined ? previous.reading : reading,
             logged,
             quality,
             thresholds: input.thresholds,

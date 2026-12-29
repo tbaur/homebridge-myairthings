@@ -6,6 +6,7 @@
  */
 
 import { DiagnosticsCollector } from '../../../src/diagnostics/collector'
+import { DEFAULT_RANGES } from '../../../src/readings/thresholds'
 import { parseAccessoryContext } from '../../../src/utils/context'
 import { AuthError, describeError, RateLimitedError } from '../../../src/utils/errors'
 import { homeKitName, modelLabel } from '../../../src/utils/names'
@@ -99,6 +100,14 @@ describe('names and context', () => {
     for (const times of [undefined, null, 'x', { measuredAt: [] }]) {
       expect(parseAccessoryContext({ serialNumber: '2960000001', times })?.times.measuredAt).toEqual({})
     }
+  })
+
+  it('adds the default humidity ranges to ranges that an earlier version stored without them', () => {
+    const co2 = [{ to: 900, rating: 'good' }]
+    const stored = (thresholdsVersion?: number) => parseAccessoryContext({ serialNumber: '2960000001', thresholds: { co2 }, thresholdsVersion })?.thresholds
+    expect(stored()).toEqual({ co2, humidity: DEFAULT_RANGES.humidity })
+    expect(stored(2)).toEqual({ co2 })
+    expect(parseAccessoryContext({ serialNumber: '2960000001' })?.thresholds).toBeUndefined()
   })
 })
 

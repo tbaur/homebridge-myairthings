@@ -9,8 +9,10 @@
 
 import type { PlatformAccessory } from 'homebridge'
 
-import { parseStoredThresholds } from '../readings/thresholds'
+import { parseStoredThresholds, withDefaultHumidity } from '../readings/thresholds'
 import type { AccessoryContext, MonitorSnapshot, ReadingNumbers, ReadingTimes } from '../types'
+
+const THRESHOLDS_VERSION = 2
 
 const READING_FIELDS: readonly (keyof ReadingNumbers)[] = [
   'batteryPercent',
@@ -34,10 +36,11 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
   if (!isRecord(value)) {
     return undefined
   }
-  const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds } = value
+  const { serialNumber, accountId, deviceType, productName, sensors, reportsBattery, recordedAt, reading, times, thresholds, thresholdsVersion } = value
   if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return undefined
   }
+  const ranges = parseStoredThresholds(thresholds)
   return {
     serialNumber,
     accountId: typeof accountId === 'string' ? accountId : undefined,
@@ -50,7 +53,7 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
     times: isRecord(times)
       ? { arrivedAt: finiteNumber(times.arrivedAt), measuredAt: isRecord(times.measuredAt) ? readingNumbers(times.measuredAt) : {} }
       : { measuredAt: {} },
-    thresholds: parseStoredThresholds(thresholds),
+    thresholds: thresholdsVersion === THRESHOLDS_VERSION ? ranges : withDefaultHumidity(ranges),
   }
 }
 
@@ -90,6 +93,7 @@ export function writeContext(
     reading: readingNumbers({ ...snapshot.reading }),
     times: { arrivedAt: times.arrivedAt, measuredAt: { ...times.measuredAt } },
     thresholds: snapshot.thresholds,
+    thresholdsVersion: THRESHOLDS_VERSION,
   }
   accessory.context = context
 }

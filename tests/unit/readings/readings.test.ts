@@ -53,6 +53,15 @@ describe('air quality', () => {
     expect(airQuality(plus, { ...clean, radonShortBq: undefined, radonLongBq: 150 })).toBe('poor')
   })
 
+  it.each([
+    ['radonShortBq', 99, 'good'], ['radonShortBq', 100, 'fair'], ['radonShortBq', 149, 'fair'], ['radonShortBq', 150, 'poor'],
+    ['co2Ppm', 799, 'good'], ['co2Ppm', 800, 'fair'], ['co2Ppm', 999, 'fair'], ['co2Ppm', 1000, 'poor'],
+    ['pm25Micrograms', 9, 'good'], ['pm25Micrograms', 10, 'fair'], ['pm25Micrograms', 24, 'fair'], ['pm25Micrograms', 25, 'poor'],
+    ['vocPpb', 249, 'good'], ['vocPpb', 250, 'fair'], ['vocPpb', 1999, 'fair'], ['vocPpb', 2000, 'poor'],
+  ] as const)('rates %s at %d as %s by default', (field, value, level) => {
+    expect(airQuality(plus, { ...clean, [field]: value })).toBe(level)
+  })
+
   it.each([[24, 'poor'], [25, 'fair'], [30, 'good'], [59, 'good'], [60, 'fair'], [70, 'poor']])('rates %d%% humidity as %s', (humidityPercent, level) => {
     expect(airQuality(plus, { ...clean, humidityPercent })).toBe(level)
   })
@@ -62,9 +71,11 @@ describe('air quality', () => {
     expect(airQuality(plus, { active: true, temperatureC: 21, lux: 50, soundDb: 30 })).toBe('unknown')
   })
 
-  it('is not good while a rated sensor of the monitor is missing, but a bad reading counts', () => {
-    expect(airQuality(plus, { ...clean, pm25Micrograms: undefined })).toBe('unknown')
-    expect(airQuality(plus, { ...clean, radonShortBq: undefined })).toBe('unknown')
+  it.each(['radonShortBq', 'co2Ppm', 'pm25Micrograms', 'vocPpb', 'humidityPercent'] as const)('is not good while the monitor does not report %s', (field) => {
+    expect(airQuality(plus, { ...clean, [field]: undefined })).toBe('unknown')
+  })
+
+  it('does not wait for a sensor that has no rating, and counts a bad reading at once', () => {
     expect(airQuality(plus, { ...clean, temperatureC: undefined })).toBe('good')
     expect(airQuality(plus, { active: true, co2Ppm: 900 })).toBe('fair')
     expect(airQuality(plus, { active: true, humidityPercent: 20 })).toBe('poor')
@@ -122,6 +133,24 @@ describe('samples', () => {
     expect(isFresh(NOW - STALE_AFTER_MS - 1, NOW)).toBe(false)
     expect(isFresh(NOW + FUTURE_SKEW_MS, NOW)).toBe(true)
     expect(isFresh(NOW + FUTURE_SKEW_MS + 1, NOW)).toBe(false)
+  })
+
+  it('leaves out a value that Airthings repeats from an older sample', () => {
+    const of = (recordedAt: number | undefined) => normalizeSample({
+      serialNumber: '2960000001',
+      recordedAt: NOW,
+      sensors: [{ sensorType: 'pm25', value: 3, unit: 'ugm3', recordedAt }, { sensorType: 'temp', value: 21, unit: 'c', recordedAt: NOW }],
+    }, NOW)
+    expect(of(NOW - STALE_AFTER_MS - 1).reading).toEqual({ active: true, recordedAt: NOW, temperatureC: 21 })
+    expect(of(NOW - STALE_AFTER_MS).reading.pm25Micrograms).toBe(3)
+    expect(of(undefined).reading.pm25Micrograms).toBe(3)
+    expect(of(NOW - STALE_AFTER_MS - 1).ignored).toEqual([])
+  })
+
+  it('keeps the values of a monitor that is offline as a whole', () => {
+    const recordedAt = NOW - 10 * STALE_AFTER_MS
+    const { reading } = normalizeSample({ serialNumber: '2960000001', recordedAt, sensors: [{ sensorType: 'pm25', value: 3, unit: 'ugm3', recordedAt }] }, NOW)
+    expect(reading).toEqual({ active: false, recordedAt, pm25Micrograms: 3 })
   })
 
   it('writes a sample age a person can read', () => {

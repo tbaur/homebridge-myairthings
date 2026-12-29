@@ -60,7 +60,7 @@ Readings that HomeKit does not define are custom characteristics:
 
 ## Air quality tile
 
-The tile matches the color that Airthings gives the monitor: Good is green, Fair is yellow, and Poor is red. As there, the worst reading decides. Radon, CO₂, VOC, PM2.5, PM1, and humidity count, as far as the monitor measures them. So smoke from a wildfire turns the tile to Poor although radon is low, and very dry air turns it to Fair. Temperature, light, and sound do not count, because Airthings leaves them out too.
+The tile matches the color that Airthings gives the monitor: Good is green, Fair is yellow, and Poor is red. As there, the worst reading decides. Radon, CO₂, VOC, PM2.5, PM1, and humidity count, as far as the monitor measures them. So smoke from a wildfire turns the tile to Poor although radon is low, and so does very humid or very dry air. Temperature, light, and sound do not count, because Airthings leaves them out too.
 
 Radon is the short-term average, or the long-term average when the sample has no short-term value.
 
@@ -76,7 +76,7 @@ Until the plugin has read a monitor's ranges, the tile uses Airthings' published
 | VOC | under 250 ppb | 250 up to 2000 | 2000 and above |
 | Humidity | 30% up to 60% | 25% up to 30%, or 60% up to 70% | under 25%, or 70% and above |
 
-A bad reading always counts, but the tile is Good only when no rated sensor is missing from the sample. A sensor that is missing could be the bad one, so the tile is then Unknown. A new monitor needs some hours for its first radon value.
+A bad reading always counts, but the tile is Good only when no rated sensor is missing from the sample. A sensor that is missing could be the bad one, so the tile is then Unknown. When a sensor stops, Airthings keeps sending its last value. The plugin treats a value more than three hours older than the sample as missing. A new monitor needs some hours for its first radon value.
 
 The log line for a change of the tile names the reading that caused it.
 

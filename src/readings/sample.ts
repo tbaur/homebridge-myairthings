@@ -8,7 +8,7 @@
  */
 
 import { FUTURE_SKEW_MS, STALE_AFTER_MS } from '../settings'
-import type { NormalizedReading, SensorRecord } from '../types'
+import type { NormalizedReading, SensorRecord, SensorValue } from '../types'
 import { convertSensor } from './units'
 
 export interface NormalizedSample {
@@ -27,6 +27,9 @@ export function normalizeSample(record: SensorRecord, now: number): NormalizedSa
   }
   const ignored: string[] = []
   for (const sensor of record.sensors) {
+    if (isRepeated(sensor, record.recordedAt)) {
+      continue
+    }
     const converted = convertSensor(sensor)
     if (converted === undefined) {
       ignored.push(`${record.serialNumber}\t${sensor.sensorType}\t${sensor.unit}`)
@@ -35,6 +38,14 @@ export function normalizeSample(record: SensorRecord, now: number): NormalizedSa
     Object.assign(reading, converted)
   }
   return { reading, ignored }
+}
+
+/**
+ * True for a value from an earlier sample. Airthings sends it along with a fresh
+ * one when the sensor has stopped, and it must not pass for a current reading.
+ */
+function isRepeated(sensor: SensorValue, sampledAt: number | undefined): boolean {
+  return sensor.recordedAt !== undefined && sampledAt !== undefined && sampledAt - sensor.recordedAt > STALE_AFTER_MS
 }
 
 export function parseRecordedAt(value: string): number | undefined {

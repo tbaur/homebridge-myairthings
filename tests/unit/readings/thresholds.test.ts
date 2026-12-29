@@ -61,14 +61,18 @@ describe('device thresholds', () => {
     expect(ratedSensors(thresholds)).toEqual(['radon', 'co2'])
   })
 
-  it('uses the defaults for a sensor in a unit it cannot convert, and leaves out a rating it does not know', () => {
+  it('uses the defaults for a sensor in a unit it cannot convert, and keeps a rating it does not know as unknown', () => {
     const thresholds = deviceThresholds([
       { sensorType: 'radonShortTermAvg', unit: 'furlongs', ranges: [{ to: 100, rating: 'GOOD' }] },
       { sensorType: 'pm25', unit: 'ugm3', ranges: [{ to: 10, rating: 'GOOD' }, { from: 10, rating: 'TERRIBLE' }] },
       { sensorType: 'voc', unit: 'ppb', ranges: [{ from: 0, rating: 'EXCELLENT' }] },
     ])
 
-    expect(thresholds).toEqual({ radon: DEFAULT_RANGES.radon, pm25: [{ to: 10, rating: 'good' }] })
+    expect(thresholds).toEqual({
+      radon: DEFAULT_RANGES.radon,
+      pm25: [{ to: 10, rating: 'good' }, { from: 10, rating: 'unknown' }],
+      voc: [{ from: 0, rating: 'unknown' }],
+    })
   })
 
   it('rates a value with the range that holds it: from inclusive, to exclusive', () => {
@@ -118,6 +122,24 @@ describe('air quality with the Airthings app ranges', () => {
   it('uses the Airthings defaults until the ranges have been read', () => {
     expect(airQuality(NO_PLAN, reading({ co2Ppm: 1100, pm25Micrograms: 3 }))).toBe('poor')
     expect(airQuality(NO_PLAN, reading({ co2Ppm: 1100, pm25Micrograms: 3 }), {})).toBe('poor')
+  })
+
+  it('waits for a sensor the app rates, and not for one that it does not', () => {
+    const sensors = planFor(['co2', 'pm1', 'humidity'])
+    const app: DeviceThresholds = { co2: [{ to: 800, rating: 'good' }], pm1: [{ to: 10, rating: 'good' }] }
+    expect(airQuality(sensors, reading({ co2Ppm: 500, pm1Micrograms: 2 }), app)).toBe('good')
+    expect(airQuality(sensors, reading({ co2Ppm: 500 }), app)).toBe('unknown')
+  })
+
+  it('does not call the air good when Airthings gives a value a rating this version does not know', () => {
+    const app = deviceThresholds([
+      { sensorType: 'co2', unit: 'ppm', ranges: [{ to: 800, rating: 'GOOD' }, { from: 800, to: 2000, rating: 'POOR' }, { from: 2000, rating: 'VERY_POOR' }] },
+      { sensorType: 'pm25', unit: 'ugm3', ranges: [{ to: 10, rating: 'GOOD' }, { from: 10, rating: 'FAIR' }] },
+    ])
+    expect(airQuality(NO_PLAN, reading({ co2Ppm: 500, pm25Micrograms: 3 }), app)).toBe('good')
+    expect(airQuality(NO_PLAN, reading({ co2Ppm: 5000, pm25Micrograms: 3 }), app)).toBe('unknown')
+    expect(airQuality(NO_PLAN, reading({ co2Ppm: 5000, pm25Micrograms: 30 }), app)).toBe('fair')
+    expect(parseStoredThresholds(JSON.parse(JSON.stringify(app)))).toEqual(app)
   })
 
   it('counts humidity and PM1 with the ranges from the app', () => {

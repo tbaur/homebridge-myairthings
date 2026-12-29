@@ -45,7 +45,7 @@
         "default": 1000,
         "minimum": 400,
         "maximum": 5000,
-        "description": "Carbon dioxide at or above this value is detected. Default 1000, which is Airthings' poor band. The air-quality tile follows radon."
+        "description": "Carbon dioxide at or above this value is detected. Default 1000, which is Airthings' poor band."
       },
       "debug": {
         "title": "Debug Logging",

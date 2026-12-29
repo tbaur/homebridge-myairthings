@@ -10,8 +10,8 @@
  * red: the worst rating of its readings, with the ranges of the Airthings app.
  * Temperature, light, and sound do not count there, so they do not count here.
  *
- * A bad reading always counts. But the tile is only good when no rated sensor of
- * the monitor is missing from the sample, because that one could be the bad one.
+ * A bad reading always counts. But the tile is only good when every rated sensor
+ * of the monitor is known to be, because one that is missing could be the bad one.
  */
 
 import type { AirQualityWord, DeviceThresholds, NormalizedReading, RatedSensor, SensorPlan } from '../types'
@@ -47,19 +47,20 @@ const READINGS: readonly RatedReading[] = [
 ]
 
 export function airQuality(plan: SensorPlan, reading: NormalizedReading, thresholds?: DeviceThresholds): AirQualityWord {
-  const level = worst(READINGS.map((rated) => rate(rated, reading, thresholds)))
   const ranges = rangesFor(thresholds)
-  const isIncomplete = READINGS.some((rated) => (
-    rated.isListed(plan) && ranges[rated.sensor] !== undefined && rated.value(reading) === undefined
-  ))
-  return level === 'good' && isIncomplete ? 'unknown' : level
+  const levels = READINGS.map((rated) => {
+    const isMissing = rated.isListed(plan) && ranges[rated.sensor] !== undefined && rated.value(reading) === undefined
+    return isMissing ? 'unknown' : rate(rated, reading, thresholds)
+  })
+  const level = worst(levels)
+  return level === 'good' && levels.includes('unknown') ? 'unknown' : level
 }
 
 /**
- * The reading that set the tile's level, for a log line: `radon 160 Bq/m³`.
+ * The reading that moved the tile, for a log line: `radon 160 Bq/m³`.
  *
- * Several readings can share the worst rating. Given the previous sample, the
- * one whose own rating changed is named, since that is the one that moved the tile.
+ * When the tile got worse, that is the reading whose own rating changed to the
+ * worst one. When it improved, it is one that left the old worst rating.
  */
 export function qualityCause(
   reading: NormalizedReading,
@@ -69,26 +70,22 @@ export function qualityCause(
   const candidates = READINGS.flatMap((rated) => {
     const value = rated.value(reading)
     const level = rate(rated, reading, thresholds)
-    if (value === undefined || level === 'unknown') {
-      return []
-    }
-    const changed = previous === undefined || rate(rated, previous, thresholds) !== level
-    return [{ level, changed, text: rated.text(value) }]
+    return value === undefined || level === undefined || level === 'unknown'
+      ? []
+      : [{ level, before: previous && rate(rated, previous, thresholds), text: rated.text(value) }]
   })
   const level = worst(candidates.map((candidate) => candidate.level))
-  const atWorst = candidates.filter((candidate) => candidate.level === level)
-  const changedAtWorst = atWorst.find((candidate) => candidate.changed)
-  if (changedAtWorst !== undefined) {
-    return changedAtWorst.text
-  }
-  // Every reading at the worst level held still, so the tile improved: name the one that dropped.
-  return (candidates.find((candidate) => candidate.changed) ?? atWorst[0])?.text
+  const before = previous === undefined ? 'unknown' : worst(READINGS.map((rated) => rate(rated, previous, thresholds)))
+  const moved = RANK[level] < RANK[before]
+    ? candidates.find((candidate) => candidate.before === before)
+    : candidates.find((candidate) => candidate.level === level && candidate.before !== level)
+  return (moved ?? candidates.find((candidate) => candidate.level === level))?.text
 }
 
-/** The app's rating of one reading. Unknown when the sample does not have it, or no range holds it. */
-function rate(rated: RatedReading, reading: NormalizedReading, thresholds: DeviceThresholds | undefined): AirQualityWord {
+/** The app's rating of one reading. Undefined when it has none, so it does not count. */
+function rate(rated: RatedReading, reading: NormalizedReading, thresholds: DeviceThresholds | undefined): AirQualityWord | undefined {
   const value = rated.value(reading)
-  return value === undefined ? 'unknown' : rateWith(rangesFor(thresholds)[rated.sensor], value) ?? 'unknown'
+  return value === undefined ? undefined : rateWith(rangesFor(thresholds)[rated.sensor], value)
 }
 
 /** The ranges from the app, or Airthings' defaults until those have been read. */
@@ -96,6 +93,6 @@ function rangesFor(thresholds: DeviceThresholds | undefined): DeviceThresholds {
   return thresholds !== undefined && ratedSensors(thresholds).length > 0 ? thresholds : DEFAULT_RANGES
 }
 
-function worst(levels: readonly AirQualityWord[]): AirQualityWord {
-  return levels.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'unknown')
+function worst(levels: readonly (AirQualityWord | undefined)[]): AirQualityWord {
+  return levels.reduce<AirQualityWord>((a, b) => (b !== undefined && RANK[b] > RANK[a] ? b : a), 'unknown')
 }
