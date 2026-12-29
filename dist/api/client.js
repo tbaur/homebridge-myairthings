@@ -28,6 +28,7 @@ class AirthingsClient {
     token;
     notBefore = 0;
     budget;
+    listComplete = false;
     abortController = new AbortController();
     constructor(options) {
         this.options = options;
@@ -40,17 +41,24 @@ class AirthingsClient {
     rateBudget() {
         return this.budget;
     }
+    deviceListComplete() {
+        return this.listComplete;
+    }
     abort() {
         this.abortController.abort();
         this.abortController = new AbortController();
     }
     async listDevices() {
-        const accounts = (0, parse_1.parseAccounts)((await this.authorized((0, urls_1.accountsUrl)(), 'account list')).body);
+        const { accounts, rejected } = (0, parse_1.parseAccounts)((await this.authorized((0, urls_1.accountsUrl)(), 'account list')).body);
         if (accounts.length === 0) {
             // No account id was read, so this is not an empty home. Cached monitors stay.
             this.options.log?.info('Airthings returned no accounts');
             throw new errors_1.NoAccountsError();
         }
+        if (rejected > 0) {
+            this.options.log?.warn(`${rejected} Airthings account(s) skipped; no usable id`);
+        }
+        let complete = rejected === 0;
         const devices = [];
         let received = 0;
         for (const account of accounts) {
@@ -58,6 +66,9 @@ class AirthingsClient {
             received += parsed.received;
             for (const serial of parsed.rejected) {
                 this.options.log?.warn(rejectedDeviceLine(serial));
+                // A record without its serial can be any monitor. One with a serial
+                // this plugin does not use is not one that it has an accessory for.
+                complete &&= serial !== parse_1.UNREADABLE_DEVICE && serial !== parse_1.MISSING_SERIAL;
             }
             for (const row of parsed.devices) {
                 devices.push({
@@ -75,6 +86,7 @@ class AirthingsClient {
         if (received > 0 && devices.length === 0) {
             throw new Error('Airthings device list could not be used');
         }
+        this.listComplete = complete;
         return devices;
     }
     async listSamples(accountIds) {
@@ -245,10 +257,10 @@ function unique(values) {
     return [...new Set(values)];
 }
 function rejectedDeviceLine(serial) {
-    if (serial === '(unreadable)') {
+    if (serial === parse_1.UNREADABLE_DEVICE) {
         return 'a device was skipped; its record could not be read';
     }
-    if (serial === '(missing serial)') {
+    if (serial === parse_1.MISSING_SERIAL) {
         return 'a device was skipped; it had no serial number';
     }
     return `device serial "${(0, redact_1.forLog)(serial)}" was skipped; a serial is 4 to 32 letters or digits`;

@@ -53,6 +53,12 @@ export declare const MAX_REFRESH_SEC = 3600;
 /** How many successful polls between device-list refreshes. */
 export declare const DEVICE_LIST_EVERY = 6;
 /**
+ * Complete device lists in a row that must leave a monitor out before its
+ * accessory is removed. Removal loses the room and the automations, and one
+ * list can be wrong. At the default interval this takes about an hour.
+ */
+export declare const LISTS_BEFORE_REMOVAL = 3;
+/**
  * How often a monitor's rating ranges are read again. They change only when
  * someone edits the thresholds in the Airthings app, and a restart reads them
  * at once. Five monitors cost five requests every six hours.

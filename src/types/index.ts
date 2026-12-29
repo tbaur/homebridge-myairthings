@@ -120,6 +120,9 @@ export interface NormalizedReading {
   soundDb?: number
 }
 
+/** The numbers of a reading, without its time. */
+export type ReadingNumbers = Omit<NormalizedReading, 'active' | 'recordedAt'>
+
 /** A monitor the platform can publish, with its latest reading if we have one. */
 export interface MonitorSnapshot {
   accountId: string
@@ -157,7 +160,7 @@ export interface CloudView {
   monitors: readonly MonitorSnapshot[]
   /** Every serial in the device list, including ones this plugin does not publish. */
   listedSerials: readonly string[]
-  /** True when this poll refreshed the device list, so removals are real. */
+  /** True when this poll refreshed the device list and could read all of it, so a monitor that is absent was left out. */
   deviceListFresh: boolean
   ignored: readonly string[]
 }
@@ -172,6 +175,12 @@ export interface AccessoryContext {
   reportsBattery: boolean
   /** Sample time from the last poll, so a restart can still go inactive at three hours. */
   recordedAt?: number
+  /**
+   * The numbers of that sample. HomeKit's own values cannot say which of them
+   * a sample gave: they start at 0, and they keep a number the latest sample
+   * did not have. Undefined on an accessory stored by an earlier version.
+   */
+  reading?: ReadingNumbers
   /** The last ranges read, so a restart rates the tile the same way before the first poll. */
   thresholds?: DeviceThresholds
 }

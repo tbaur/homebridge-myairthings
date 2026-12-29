@@ -10,14 +10,31 @@
 import type { PlatformAccessory } from 'homebridge'
 
 import { parseStoredThresholds } from '../readings/thresholds'
-import type { AccessoryContext, MonitorSnapshot } from '../types'
+import type { AccessoryContext, MonitorSnapshot, ReadingNumbers } from '../types'
+
+const READING_FIELDS: readonly (keyof ReadingNumbers)[] = [
+  'batteryPercent',
+  'temperatureC',
+  'humidityPercent',
+  'radonShortBq',
+  'radonLongBq',
+  'co2Ppm',
+  'vocPpb',
+  'vocMicrograms',
+  'pm25Micrograms',
+  'pm1Micrograms',
+  'pressureHpa',
+  'mold',
+  'lux',
+  'soundDb',
+]
 
 /** Read what an earlier run stored. The cache is data from disk, so every field is checked. */
 export function parseAccessoryContext(value: unknown): AccessoryContext | undefined {
   if (!isRecord(value)) {
     return undefined
   }
-  const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, thresholds } = value
+  const { serialNumber, deviceType, productName, sensors, reportsBattery, recordedAt, reading, thresholds } = value
   if (typeof serialNumber !== 'string' || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
     return undefined
   }
@@ -28,8 +45,20 @@ export function parseAccessoryContext(value: unknown): AccessoryContext | undefi
     sensors: Array.isArray(sensors) ? sensors.filter((sensor): sensor is string => typeof sensor === 'string') : [],
     reportsBattery: reportsBattery === true,
     recordedAt: typeof recordedAt === 'number' && Number.isFinite(recordedAt) ? recordedAt : undefined,
+    reading: isRecord(reading) ? readingNumbers(reading) : undefined,
     thresholds: parseStoredThresholds(thresholds),
   }
+}
+
+function readingNumbers(value: Readonly<Record<string, unknown>>): ReadingNumbers {
+  const numbers: ReadingNumbers = {}
+  for (const field of READING_FIELDS) {
+    const number = value[field]
+    if (typeof number === 'number' && Number.isFinite(number)) {
+      numbers[field] = number
+    }
+  }
+  return numbers
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +73,7 @@ export function writeContext(accessory: PlatformAccessory, snapshot: MonitorSnap
     sensors: [...snapshot.sensors],
     reportsBattery,
     recordedAt: snapshot.reading.recordedAt,
+    reading: readingNumbers({ ...snapshot.reading }),
     thresholds: snapshot.thresholds,
   }
   accessory.context = context

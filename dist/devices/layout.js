@@ -9,21 +9,24 @@
  *
  * Air Quality is the primary service, and the others are linked to it, so
  * Home shows one tile. Extra services follow the sensors on that device.
+ *
+ * A service or a number is added with its first value. HomeKit starts a new
+ * one at 0, which would read as freezing, dark, or clean air.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.arrangeServices = arrangeServices;
 exports.placePressure = placePressure;
 const eve_1 = require("./eve");
 function arrangeServices(input) {
-    const { hap, accessory, plan } = input;
+    const { hap, accessory, plan, reading } = input;
     const air = requireService(accessory, hap.Service.AirQualitySensor, 'Air Quality');
     air.setPrimaryService(true);
-    const temperature = optional(accessory, hap.Service.TemperatureSensor, 'Temperature', plan.temperature);
-    const humidity = optional(accessory, hap.Service.HumiditySensor, 'Humidity', plan.humidity);
-    const carbonDioxide = optional(accessory, hap.Service.CarbonDioxideSensor, 'Carbon Dioxide', plan.carbonDioxide);
-    const light = optional(accessory, hap.Service.LightSensor, 'Light', plan.light);
-    const battery = optional(accessory, hap.Service.Battery, 'Battery', input.battery);
-    decorateAir(hap, air, plan);
+    const temperature = optional(accessory, hap.Service.TemperatureSensor, 'Temperature', { wanted: plan.temperature, value: reading.temperatureC });
+    const humidity = optional(accessory, hap.Service.HumiditySensor, 'Humidity', { wanted: plan.humidity, value: reading.humidityPercent });
+    const carbonDioxide = optional(accessory, hap.Service.CarbonDioxideSensor, 'Carbon Dioxide', { wanted: plan.carbonDioxide, value: reading.co2Ppm });
+    const light = optional(accessory, hap.Service.LightSensor, 'Light', { wanted: plan.light, value: reading.lux });
+    const battery = optional(accessory, hap.Service.Battery, 'Battery', { wanted: input.battery, value: reading.batteryPercent });
+    forgetUnplanned(air, plan);
     const pressure = pressureService({ hap, accessory, air, temperature, wanted: plan.pressure });
     for (const service of [temperature, humidity, carbonDioxide, light, battery]) {
         if (service !== undefined) {
@@ -33,23 +36,8 @@ function arrangeServices(input) {
     dropUnused(hap, accessory, [air, temperature, humidity, carbonDioxide, light, battery]);
     return { air, temperature, humidity, carbonDioxide, light, battery, pressure };
 }
-function decorateAir(hap, air, plan) {
-    if (plan.pm25) {
-        air.getCharacteristic(hap.Characteristic.PM2_5Density).setProps({ maxValue: 1000, minValue: 0, minStep: 1 });
-    }
-    if (plan.voc) {
-        air.getCharacteristic(hap.Characteristic.VOCDensity).setProps({ maxValue: 100_000, minValue: 0, minStep: 1 });
-        (0, eve_1.ensureCustom)(air, hap, eve_1.VOC_PPB_SPEC);
-    }
-    if (plan.pm1) {
-        (0, eve_1.ensureCustom)(air, hap, eve_1.PM1_SPEC);
-    }
-    if (plan.mold) {
-        (0, eve_1.ensureCustom)(air, hap, eve_1.MOLD_SPEC);
-    }
-    if (plan.sound) {
-        (0, eve_1.ensureCustom)(air, hap, eve_1.SOUND_SPEC);
-    }
+/** Take the numbers of sensors that the monitor no longer lists off the tile. */
+function forgetUnplanned(air, plan) {
     if (!plan.pm25) {
         forget(air, 'PM2.5 Density');
     }
@@ -97,8 +85,8 @@ function placePressure(hap, air, host, temperature) {
     }
     (0, eve_1.ensureCustom)(host, hap, eve_1.PRESSURE_SPEC);
 }
-function optional(accessory, type, name, wanted) {
-    if (!wanted) {
+function optional(accessory, type, name, { wanted, value }) {
+    if (!wanted || (value === undefined && accessory.getService(type) === undefined)) {
         return undefined;
     }
     return requireService(accessory, type, name);

@@ -9,7 +9,8 @@
  * A monitor's identity is its serial number. Adopting a cached accessory keeps
  * the room and the automations. A bad config leaves those accessories
  * registered and answering No Response. A failed poll does not remove one.
- * A monitor is removed only after a device list that succeeded and omitted it.
+ * A monitor is removed only after several complete device lists in a row that
+ * omitted it, and never because a list was empty.
  */
 
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
@@ -22,10 +23,18 @@ import { resolveRestTransportState } from './diagnostics/format'
 import { MonitorAccessory, readingFromAccessory } from './devices/monitor'
 import type { AccessoryHost } from './devices/host'
 import { CloudSession } from './session'
-import { DEFAULT_CO2_DETECTED_PPM, DEFAULT_NAME, PLATFORM_NAME, PLUGIN_NAME, readPluginVersion, UUID_PREFIX } from './settings'
+import {
+  DEFAULT_CO2_DETECTED_PPM,
+  DEFAULT_NAME,
+  LISTS_BEFORE_REMOVAL,
+  PLATFORM_NAME,
+  PLUGIN_NAME,
+  readPluginVersion,
+  UUID_PREFIX,
+} from './settings'
 import type { CloudView, MonitorSnapshot, PluginLogger, PollOutcome, ResolvedConfig } from './types'
 import { parseAccessoryContext, writeContext } from './utils/context'
-import { planFor } from './readings/plan'
+import { hasPublishableSensor, planFor } from './readings/plan'
 import { ReadingReporter } from './readings/report'
 import { isFresh } from './readings/sample'
 import { describeError } from './utils/errors'
@@ -43,6 +52,9 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   readonly pluginVersion: string
   private readonly restored = new Map<string, PlatformAccessory>()
   private readonly handlers = new Map<string, MonitorAccessory>()
+  /** Complete device lists in a row that left each accessory out. */
+  private readonly omissions = new Map<string, number>()
+  private emptyListLogged = false
   private readonly diagnostics = new DiagnosticsCollector()
   private config?: ResolvedConfig
   private session?: CloudSession
@@ -150,7 +162,10 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
         continue
       }
       const context = parseAccessoryContext(accessory.context)
-      if (context === undefined) {
+      // Without a sensor list, every service but the tile would be removed.
+      if (context === undefined || !hasPublishableSensor(planFor(context.sensors))) {
+        this.refuseReads(accessory)
+        this.log.warn(`"${forLog(accessory.displayName)}" shows No Response until Airthings answers: what was stored for it cannot be read`)
         continue
       }
       const handler = new MonitorAccessory({
@@ -168,7 +183,7 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
         reading: {
           active: isFresh(recordedAt, Date.now()),
           recordedAt,
-          ...readingFromAccessory(accessory, this.hap),
+          ...(context.reading ?? readingFromAccessory(accessory, this.hap)),
         },
         thresholds: context.thresholds,
       })
@@ -258,8 +273,12 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
   private applyView(view: CloudView): void {
     const monitors = view.monitors.map((monitor) => this.withCachedThresholds(monitor))
     const wanted = new Map(monitors.map((monitor) => [this.uuid(monitor.serialNumber), monitor]))
+    const listed = new Set(view.listedSerials.map((serial) => this.uuid(serial)))
+    for (const uuid of listed) {
+      this.omissions.delete(uuid)
+    }
     if (view.deviceListFresh) {
-      this.removeMissing(new Set(view.listedSerials.map((serial) => this.uuid(serial))))
+      this.removeMissing(listed)
     }
     // The first device list names every accessory. After it, only a monitor
     // that joins the account is named.
@@ -360,16 +379,35 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
       model: modelLabel(snapshot.type, snapshot.productName),
       serialNumber: snapshot.serialNumber,
     })
-    handler.sync({ sensors: snapshot.sensors, battery, reading, thresholds: snapshot.thresholds })
+    handler.sync({ sensors: snapshot.sensors, battery, reading, sampled: snapshot.samplePresent, thresholds: snapshot.thresholds })
     this.handlers.set(accessory.UUID, handler)
   }
 
+  /** Remove each accessory that enough complete device lists in a row have left out. */
   private removeMissing(keep: ReadonlySet<string>): void {
+    if (keep.size === 0) {
+      // Not proof that every monitor is gone, and it would remove every accessory.
+      if (!this.emptyListLogged && this.restored.size > 0) {
+        this.emptyListLogged = true
+        this.log.warn(`Airthings listed no monitors. ${this.restored.size} accessory(ies) kept. If the monitors are gone, remove them in the Homebridge settings`)
+      }
+      return
+    }
+    this.emptyListLogged = false
     const stale: PlatformAccessory[] = []
     for (const [uuid, accessory] of this.restored) {
       if (keep.has(uuid)) {
         continue
       }
+      const omitted = (this.omissions.get(uuid) ?? 0) + 1
+      if (omitted < LISTS_BEFORE_REMOVAL) {
+        this.omissions.set(uuid, omitted)
+        if (omitted === 1) {
+          this.log.info(`"${forLog(accessory.displayName)}" is not in the Airthings device list. It stays until ${LISTS_BEFORE_REMOVAL} lists in a row leave it out`)
+        }
+        continue
+      }
+      this.omissions.delete(uuid)
       this.log.info(`Removing accessory "${forLog(accessory.displayName)}", no longer in the Airthings account`)
       const serialNumber = parseAccessoryContext(accessory.context)?.serialNumber
       if (serialNumber !== undefined) {
@@ -432,19 +470,24 @@ export class AirthingsPlatform implements DynamicPlatformPlugin, AccessoryHost {
 
   private keepRestoredUnavailable(): void {
     for (const accessory of this.restored.values()) {
-      const context = parseAccessoryContext(accessory.context)
-      new MonitorAccessory({
-        host: this,
-        accessory,
-        displayName: accessory.displayName,
-        model: modelLabel(context?.deviceType ?? '', context?.productName),
-        serialNumber: context?.serialNumber ?? accessory.UUID,
-        unavailable: true,
-      })
+      this.refuseReads(accessory)
     }
     if (this.restored.size > 0) {
       this.log.warn(`${this.restored.size} cached accessory(ies) inactive`)
     }
+  }
+
+  /** Answer every read of a cached accessory with No Response. */
+  private refuseReads(accessory: PlatformAccessory): void {
+    const context = parseAccessoryContext(accessory.context)
+    new MonitorAccessory({
+      host: this,
+      accessory,
+      displayName: accessory.displayName,
+      model: modelLabel(context?.deviceType ?? '', context?.productName),
+      serialNumber: context?.serialNumber ?? accessory.UUID,
+      unavailable: true,
+    })
   }
 
   private markStale(reason = 'three unreachable polls'): void {

@@ -11,12 +11,17 @@
  * token, and the message would end up in a log.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.MISSING_SERIAL = exports.UNREADABLE_DEVICE = void 0;
 exports.parseToken = parseToken;
 exports.parseAccounts = parseAccounts;
 exports.parseDevices = parseDevices;
 exports.parseSensors = parseSensors;
 exports.parseThresholds = parseThresholds;
 const errors_1 = require("../utils/errors");
+/** Stands in for the serial of a device record that could not be read. */
+exports.UNREADABLE_DEVICE = '(unreadable)';
+/** Stands in for the serial of a device record that had none. */
+exports.MISSING_SERIAL = '(missing serial)';
 function parseToken(body) {
     const record = object(body, 'token response');
     const token = text(record, 'access_token');
@@ -33,13 +38,14 @@ function parseAccounts(body) {
     if (!Array.isArray(accounts)) {
         throw new errors_1.ProtocolError('Airthings returned an account list this plugin could not use');
     }
-    return accounts.flatMap((entry) => {
+    const parsed = accounts.flatMap((entry) => {
         if (!isRecord(entry)) {
             return [];
         }
         const id = text(entry, 'id');
         return id === undefined ? [] : [{ id }];
     });
+    return { accounts: parsed, rejected: accounts.length - parsed.length };
 }
 function parseDevices(body) {
     const record = object(body, 'device list');
@@ -51,12 +57,12 @@ function parseDevices(body) {
     const rejected = [];
     for (const entry of devices) {
         if (!isRecord(entry)) {
-            rejected.push('(unreadable)');
+            rejected.push(exports.UNREADABLE_DEVICE);
             continue;
         }
         const serialNumber = text(entry, 'serialNumber');
         if (serialNumber === undefined || !/^[0-9A-Za-z]{4,32}$/.test(serialNumber)) {
-            rejected.push(serialNumber ?? '(missing serial)');
+            rejected.push(serialNumber ?? exports.MISSING_SERIAL);
             continue;
         }
         const sensors = Array.isArray(entry.sensors)

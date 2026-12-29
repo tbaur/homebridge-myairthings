@@ -21,10 +21,15 @@ const eve_1 = require("./eve");
 const layout_1 = require("./layout");
 const redact_1 = require("../utils/redact");
 const plan_1 = require("../readings/plan");
+/** The lowest light level that HomeKit accepts, and the one it starts at. */
+const DARKEST_LUX = 0.0001;
 /** HomeKit accessory for a single monitor. */
 class MonitorAccessory extends base_accessory_1.BaseAccessory {
     plan = (0, plan_1.planFor)([]);
     reading = { active: false };
+    sampled = false;
+    /** Numbers that were published in this run. Any other 0 can be the value HomeKit starts at. */
+    given = new Set();
     thresholds;
     services;
     serialNumber;
@@ -33,20 +38,20 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
     constructor(init) {
         super(init);
         this.serialNumber = init.serialNumber;
-        if (init.unavailable) {
-            this.failReads();
-        }
+        this.answerReads();
     }
     /** Rebuild services to match the sensor list, then publish the reading. */
     sync(update) {
         this.plan = (0, plan_1.planFor)(update.sensors);
         this.reading = update.reading;
+        this.sampled = update.sampled === true;
         this.thresholds = update.thresholds;
         this.services = (0, layout_1.arrangeServices)({
             hap: this.host.hap,
             accessory: this.accessory,
             plan: this.plan,
             battery: update.battery || update.reading.batteryPercent !== undefined,
+            reading: update.reading,
         });
         if (!this.unavailable) {
             this.publishAll();
@@ -120,54 +125,67 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         if (services === undefined) {
             return;
         }
-        this.publishAir(services.air);
-        this.publishTemperature(services.temperature);
+        const pressureCurrent = this.publishPressure(services);
+        this.publishAir(services.air, services.pressure !== services.air || pressureCurrent);
+        this.publishTemperature(services.temperature, services.pressure !== services.temperature || pressureCurrent);
         this.publishHumidity(services.humidity);
         this.publishCarbonDioxide(services.carbonDioxide);
         this.publishLight(services.light);
         this.publishBattery(services.battery);
-        this.publishExtras(services);
     }
-    publishAir(service) {
+    /**
+     * The tile and the numbers on it. The service is inactive while one of
+     * those numbers is from an earlier sample, such as after a sensor failed.
+     */
+    publishAir(service, pressureCurrent) {
         const { Characteristic } = this.host.hap;
         this.publish(service, Characteristic.AirQuality, this.qualityValue((0, quality_1.airQuality)(this.plan, this.reading, this.thresholds)));
-        this.publish(service, Characteristic.StatusActive, this.reading.active);
-        this.publishOptional({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 });
-        this.publishOptional({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 });
+        const current = [pressureCurrent];
+        if (this.plan.pm25) {
+            current.push(this.publishNumber({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 }));
+        }
         if (this.plan.voc) {
-            this.publishOptional({ service, characteristic: eve_1.VOC_PPB, value: this.reading.vocPpb, min: 0, max: 65535, round: true });
+            current.push(this.publishNumber({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 }));
+            current.push(this.publishNumber({ service, characteristic: eve_1.VOC_PPB, value: this.reading.vocPpb, min: 0, max: 65535, round: true, spec: eve_1.VOC_PPB_SPEC }));
         }
         if (this.plan.radonShort) {
-            this.publishOptional({ service, characteristic: eve_1.RADON_SHORT, value: this.reading.radonShortBq, min: 0, max: 20000, round: true, spec: eve_1.RADON_SHORT_SPEC });
+            current.push(this.publishNumber({ service, characteristic: eve_1.RADON_SHORT, value: this.reading.radonShortBq, min: 0, max: 20000, round: true, spec: eve_1.RADON_SHORT_SPEC }));
         }
         if (this.plan.radonLong) {
-            this.publishOptional({ service, characteristic: eve_1.RADON_LONG, value: this.reading.radonLongBq, min: 0, max: 20000, round: true, spec: eve_1.RADON_LONG_SPEC });
+            current.push(this.publishNumber({ service, characteristic: eve_1.RADON_LONG, value: this.reading.radonLongBq, min: 0, max: 20000, round: true, spec: eve_1.RADON_LONG_SPEC }));
         }
         if (this.plan.pm1) {
-            this.publishOptional({ service, characteristic: eve_1.PM1, value: this.reading.pm1Micrograms, min: 0, max: 1000 });
+            current.push(this.publishNumber({ service, characteristic: eve_1.PM1, value: this.reading.pm1Micrograms, min: 0, max: 1000, spec: eve_1.PM1_SPEC }));
         }
         if (this.plan.mold) {
-            this.publishOptional({ service, characteristic: eve_1.MOLD, value: this.reading.mold, min: 0, max: 10, round: true });
+            current.push(this.publishNumber({ service, characteristic: eve_1.MOLD, value: this.reading.mold, min: 0, max: 10, round: true, spec: eve_1.MOLD_SPEC }));
         }
         if (this.plan.sound) {
-            this.publishOptional({ service, characteristic: eve_1.SOUND, value: this.reading.soundDb, min: 0, max: 120 });
+            current.push(this.publishNumber({ service, characteristic: eve_1.SOUND, value: this.reading.soundDb, min: 0, max: 120, spec: eve_1.SOUND_SPEC }));
         }
+        this.publish(service, Characteristic.StatusActive, this.reading.active && !current.includes(false));
     }
-    publishTemperature(service) {
+    publishTemperature(service, pressureCurrent) {
         if (service === undefined) {
             return;
         }
         const { Characteristic } = this.host.hap;
-        this.publishOptional({ service, characteristic: Characteristic.CurrentTemperature, value: this.reading.temperatureC, min: -270, max: 100 });
-        this.publish(service, Characteristic.StatusActive, this.reading.active && this.reading.temperatureC !== undefined);
+        const celsius = this.reading.temperatureC;
+        if (celsius !== undefined) {
+            this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100));
+        }
+        this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent);
     }
     publishHumidity(service) {
         if (service === undefined) {
             return;
         }
         const { Characteristic } = this.host.hap;
-        this.publishOptional({ service, characteristic: Characteristic.CurrentRelativeHumidity, value: this.reading.humidityPercent, min: 0, max: 100 });
-        this.publish(service, Characteristic.StatusActive, this.reading.active && this.reading.humidityPercent !== undefined);
+        const percent = this.reading.humidityPercent;
+        if (percent !== undefined) {
+            this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100));
+        }
+        this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined);
     }
     publishCarbonDioxide(service) {
         if (service === undefined) {
@@ -191,7 +209,7 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
         const { Characteristic } = this.host.hap;
         const lux = this.reading.lux;
         if (lux !== undefined) {
-            this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(Math.max(lux, 0.0001), 0.0001, 100_000));
+            this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000));
         }
         this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined);
     }
@@ -207,27 +225,48 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
             : Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL);
         this.publish(service, Characteristic.ChargingState, Characteristic.ChargingState.NOT_CHARGING);
     }
-    publishExtras(services) {
+    /** False when the pressure on show is from an earlier sample. */
+    publishPressure(services) {
         const host = services.pressure;
-        if (host === undefined || this.reading.pressureHpa === undefined) {
-            return;
+        if (host === undefined) {
+            return true;
         }
-        (0, layout_1.placePressure)(this.host.hap, services.air, host, services.temperature);
-        this.publishOptional({ service: host, characteristic: eve_1.PRESSURE, value: this.reading.pressureHpa, min: 500, max: 1200, round: true, spec: eve_1.PRESSURE_SPEC });
+        if (this.reading.pressureHpa !== undefined) {
+            (0, layout_1.placePressure)(this.host.hap, services.air, host, services.temperature);
+        }
+        return this.publishNumber({ service: host, characteristic: eve_1.PRESSURE, value: this.reading.pressureHpa, min: 500, max: 1200, round: true, spec: eve_1.PRESSURE_SPEC });
     }
-    publishOptional(input) {
+    /**
+     * Publish a number that its service can be without. It is added with its
+     * first value. Returns false when a number from an earlier sample is still
+     * on show, because this reading does not have it.
+     */
+    publishNumber(input) {
         const { service, characteristic, value, min, max, round = false, spec } = input;
         if (value === undefined) {
-            return;
+            const shown = service.testCharacteristic(characteristic) ? service.getCharacteristic(characteristic) : undefined;
+            if (shown === undefined) {
+                return true;
+            }
+            if (shown.value !== 0 || this.given.has(characteristic)) {
+                return false;
+            }
+            // No sample gave this 0. An earlier version added the number before it had a value.
+            if (this.sampled) {
+                service.removeCharacteristic(shown);
+            }
+            return true;
         }
         if (spec !== undefined) {
             (0, eve_1.ensureCustom)(service, this.host.hap, spec);
         }
-        if (!service.testCharacteristic(characteristic)) {
-            return;
+        else {
+            service.getCharacteristic(characteristic)?.setProps({ minValue: min, maxValue: max, minStep: 1 });
         }
         const next = round ? Math.round(clamp(value, min, max)) : clamp(value, min, max);
         this.publish(service, characteristic, next);
+        this.given.add(characteristic);
+        return true;
     }
     qualityValue(word) {
         const air = this.host.hap.Characteristic.AirQuality;
@@ -242,10 +281,16 @@ class MonitorAccessory extends base_accessory_1.BaseAccessory {
                 return air.UNKNOWN;
         }
     }
-    failReads() {
+    /**
+     * No Response while unavailable, and otherwise the last published value.
+     *
+     * The second case replaces the handler, and with the next read the failed
+     * status, of an accessory that was unavailable earlier in this run.
+     */
+    answerReads() {
         for (const service of this.accessory.services) {
             for (const characteristic of service.characteristics) {
-                characteristic.onGet(() => this.noResponse());
+                characteristic.onGet(() => this.unavailable ? this.noResponse() : characteristic.value);
             }
         }
     }
@@ -254,7 +299,10 @@ exports.MonitorAccessory = MonitorAccessory;
 function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
-/** Numbers already on a cached accessory, so a restart does not invent a reading. */
+/**
+ * Numbers already on an accessory that an earlier version cached without its
+ * last reading, so a restart does not invent one.
+ */
 function readingFromAccessory(accessory, hap) {
     const air = accessory.getService(hap.Service.AirQualitySensor);
     const temperature = accessory.getService(hap.Service.TemperatureSensor);
@@ -284,5 +332,6 @@ function readNumber(service, characteristic) {
         return undefined;
     }
     const value = service.getCharacteristic(characteristic)?.value;
-    return typeof value === 'number' ? value : undefined;
+    // HomeKit starts a number at 0, and light at 0.0001. Neither says that a sample gave it.
+    return typeof value === 'number' && value !== 0 && value !== DARKEST_LUX ? value : undefined;
 }

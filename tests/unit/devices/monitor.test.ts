@@ -164,6 +164,68 @@ describe('MonitorAccessory', () => {
     expect(lines).toEqual(['info Zone One inactive: timestamp missing'])
   })
 
+  it('marks a service inactive while it shows a number the latest sample did not have', () => {
+    const device = accessory()
+    const monitor = new MonitorAccessory({
+      host: host(expired),
+      accessory: device,
+      displayName: 'Zone One',
+      model: 'View Plus',
+      serialNumber: SERIAL,
+      unavailable: false,
+    })
+    const sensors = ['radonShortTermAvg', 'temp', 'pressure', 'voc', 'pm25']
+    const active = (service: Service | undefined) => service?.getCharacteristic(Characteristic.StatusActive).value
+    monitor.sync({ sensors, battery: false, reading: reading({ pm25Micrograms: 0 }) })
+    const air = device.getService(Service.AirQualitySensor)
+    const temperature = device.getService(Service.TemperatureSensor)
+    expect(active(air)).toBe(true)
+    expect(active(temperature)).toBe(true)
+
+    // The particle sensor stops. Its last 0 µg/m³ must not pass for clean air.
+    monitor.sync({ sensors, battery: false, reading: reading({ pm25Micrograms: undefined }) })
+    expect(air?.getCharacteristic(Characteristic.PM2_5Density).value).toBe(0)
+    expect(air?.getCharacteristic(Characteristic.AirQuality).value).toBe(Characteristic.AirQuality.GOOD)
+    expect(active(air)).toBe(false)
+    expect(active(temperature)).toBe(true)
+    expect(monitor.isLive()).toBe(true)
+
+    monitor.sync({ sensors, battery: false, reading: reading({ pressureHpa: undefined }) })
+    expect(active(air)).toBe(true)
+    expect(active(temperature)).toBe(false)
+
+    monitor.sync({ sensors, battery: false, reading: reading() })
+    expect(active(air)).toBe(true)
+    expect(active(temperature)).toBe(true)
+  })
+
+  it('takes a zero that no sample gave off the tile', () => {
+    const device = accessory()
+    const air = device.addService(Service.AirQualitySensor)
+    // An earlier version added these with HAP's starting value of 0.
+    air.getCharacteristic(Characteristic.PM2_5Density)
+    air.getCharacteristic(Characteristic.VOCDensity).updateValue(20)
+    const monitor = new MonitorAccessory({
+      host: host(expired),
+      accessory: device,
+      displayName: 'Zone One',
+      model: 'View Plus',
+      serialNumber: SERIAL,
+      unavailable: false,
+    })
+    const sensors = ['radonShortTermAvg', 'voc', 'pm25']
+    const partial = reading({ pm25Micrograms: undefined, vocMicrograms: undefined, vocPpb: undefined })
+
+    // Restored from the cache: no sample has said yet whether the 0 is real.
+    monitor.sync({ sensors, battery: false, reading: partial })
+    expect(air.testCharacteristic(Characteristic.PM2_5Density)).toBe(true)
+
+    monitor.sync({ sensors, battery: false, reading: partial, sampled: true })
+    expect(air.testCharacteristic(Characteristic.PM2_5Density)).toBe(false)
+    expect(air.getCharacteristic(Characteristic.VOCDensity).value).toBe(20)
+    expect(air.getCharacteristic(Characteristic.StatusActive).value).toBe(false)
+  })
+
   it('does not publish pressure until a sample includes it', () => {
     const device = accessory()
     const monitor = new MonitorAccessory({

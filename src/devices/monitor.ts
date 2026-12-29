@@ -17,15 +17,36 @@ import { inactiveReason, isFresh } from '../readings/sample'
 import { LOW_BATTERY_PERCENT, STALE_AFTER_MS } from '../settings'
 import type { AirQualityWord, DeviceThresholds, NormalizedReading, SensorPlan } from '../types'
 import { BaseAccessory, type CharacteristicKey, type MonitorInit } from './base-accessory'
-import { ensureCustom, MOLD, PM1, PRESSURE, PRESSURE_SPEC, RADON_LONG, RADON_LONG_SPEC, RADON_SHORT, RADON_SHORT_SPEC, SOUND, VOC_PPB } from './eve'
+import {
+  ensureCustom,
+  MOLD,
+  MOLD_SPEC,
+  PM1,
+  PM1_SPEC,
+  PRESSURE,
+  PRESSURE_SPEC,
+  RADON_LONG,
+  RADON_LONG_SPEC,
+  RADON_SHORT,
+  RADON_SHORT_SPEC,
+  SOUND,
+  SOUND_SPEC,
+  VOC_PPB,
+  VOC_PPB_SPEC,
+} from './eve'
 import { arrangeServices, placePressure, type ArrangedServices } from './layout'
 import { forLog } from '../utils/redact'
 import { planFor } from '../readings/plan'
+
+/** The lowest light level that HomeKit accepts, and the one it starts at. */
+const DARKEST_LUX = 0.0001
 
 export interface MonitorUpdate {
   sensors: readonly string[]
   battery: boolean
   reading: NormalizedReading
+  /** The reading is a sample from this poll, and not one that was held or restored. */
+  sampled?: boolean
   /** The Airthings app's ranges. Without them the tile uses the built-in bands. */
   thresholds?: DeviceThresholds
 }
@@ -34,6 +55,9 @@ export interface MonitorUpdate {
 export class MonitorAccessory extends BaseAccessory {
   private plan: SensorPlan = planFor([])
   private reading: NormalizedReading = { active: false }
+  private sampled = false
+  /** Numbers that were published in this run. Any other 0 can be the value HomeKit starts at. */
+  private readonly given = new Set<CharacteristicKey>()
   private thresholds?: DeviceThresholds
   private services?: ArrangedServices
   private readonly serialNumber: string
@@ -43,21 +67,21 @@ export class MonitorAccessory extends BaseAccessory {
   constructor(init: MonitorInit) {
     super(init)
     this.serialNumber = init.serialNumber
-    if (init.unavailable) {
-      this.failReads()
-    }
+    this.answerReads()
   }
 
   /** Rebuild services to match the sensor list, then publish the reading. */
   sync(update: MonitorUpdate): void {
     this.plan = planFor(update.sensors)
     this.reading = update.reading
+    this.sampled = update.sampled === true
     this.thresholds = update.thresholds
     this.services = arrangeServices({
       hap: this.host.hap,
       accessory: this.accessory,
       plan: this.plan,
       battery: update.battery || update.reading.batteryPercent !== undefined,
+      reading: update.reading,
     })
     if (!this.unavailable) {
       this.publishAll()
@@ -138,48 +162,58 @@ export class MonitorAccessory extends BaseAccessory {
     if (services === undefined) {
       return
     }
-    this.publishAir(services.air)
-    this.publishTemperature(services.temperature)
+    const pressureCurrent = this.publishPressure(services)
+    this.publishAir(services.air, services.pressure !== services.air || pressureCurrent)
+    this.publishTemperature(services.temperature, services.pressure !== services.temperature || pressureCurrent)
     this.publishHumidity(services.humidity)
     this.publishCarbonDioxide(services.carbonDioxide)
     this.publishLight(services.light)
     this.publishBattery(services.battery)
-    this.publishExtras(services)
   }
 
-  private publishAir(service: Service): void {
+  /**
+   * The tile and the numbers on it. The service is inactive while one of
+   * those numbers is from an earlier sample, such as after a sensor failed.
+   */
+  private publishAir(service: Service, pressureCurrent: boolean): void {
     const { Characteristic } = this.host.hap
     this.publish(service, Characteristic.AirQuality, this.qualityValue(airQuality(this.plan, this.reading, this.thresholds)))
-    this.publish(service, Characteristic.StatusActive, this.reading.active)
-    this.publishOptional({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 })
-    this.publishOptional({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 })
+    const current = [pressureCurrent]
+    if (this.plan.pm25) {
+      current.push(this.publishNumber({ service, characteristic: Characteristic.PM2_5Density, value: this.reading.pm25Micrograms, min: 0, max: 1000 }))
+    }
     if (this.plan.voc) {
-      this.publishOptional({ service, characteristic: VOC_PPB, value: this.reading.vocPpb, min: 0, max: 65535, round: true })
+      current.push(this.publishNumber({ service, characteristic: Characteristic.VOCDensity, value: this.reading.vocMicrograms, min: 0, max: 100_000 }))
+      current.push(this.publishNumber({ service, characteristic: VOC_PPB, value: this.reading.vocPpb, min: 0, max: 65535, round: true, spec: VOC_PPB_SPEC }))
     }
     if (this.plan.radonShort) {
-      this.publishOptional({ service, characteristic: RADON_SHORT, value: this.reading.radonShortBq, min: 0, max: 20000, round: true, spec: RADON_SHORT_SPEC })
+      current.push(this.publishNumber({ service, characteristic: RADON_SHORT, value: this.reading.radonShortBq, min: 0, max: 20000, round: true, spec: RADON_SHORT_SPEC }))
     }
     if (this.plan.radonLong) {
-      this.publishOptional({ service, characteristic: RADON_LONG, value: this.reading.radonLongBq, min: 0, max: 20000, round: true, spec: RADON_LONG_SPEC })
+      current.push(this.publishNumber({ service, characteristic: RADON_LONG, value: this.reading.radonLongBq, min: 0, max: 20000, round: true, spec: RADON_LONG_SPEC }))
     }
     if (this.plan.pm1) {
-      this.publishOptional({ service, characteristic: PM1, value: this.reading.pm1Micrograms, min: 0, max: 1000 })
+      current.push(this.publishNumber({ service, characteristic: PM1, value: this.reading.pm1Micrograms, min: 0, max: 1000, spec: PM1_SPEC }))
     }
     if (this.plan.mold) {
-      this.publishOptional({ service, characteristic: MOLD, value: this.reading.mold, min: 0, max: 10, round: true })
+      current.push(this.publishNumber({ service, characteristic: MOLD, value: this.reading.mold, min: 0, max: 10, round: true, spec: MOLD_SPEC }))
     }
     if (this.plan.sound) {
-      this.publishOptional({ service, characteristic: SOUND, value: this.reading.soundDb, min: 0, max: 120 })
+      current.push(this.publishNumber({ service, characteristic: SOUND, value: this.reading.soundDb, min: 0, max: 120, spec: SOUND_SPEC }))
     }
+    this.publish(service, Characteristic.StatusActive, this.reading.active && !current.includes(false))
   }
 
-  private publishTemperature(service: Service | undefined): void {
+  private publishTemperature(service: Service | undefined, pressureCurrent: boolean): void {
     if (service === undefined) {
       return
     }
     const { Characteristic } = this.host.hap
-    this.publishOptional({ service, characteristic: Characteristic.CurrentTemperature, value: this.reading.temperatureC, min: -270, max: 100 })
-    this.publish(service, Characteristic.StatusActive, this.reading.active && this.reading.temperatureC !== undefined)
+    const celsius = this.reading.temperatureC
+    if (celsius !== undefined) {
+      this.publish(service, Characteristic.CurrentTemperature, clamp(celsius, -270, 100))
+    }
+    this.publish(service, Characteristic.StatusActive, this.reading.active && celsius !== undefined && pressureCurrent)
   }
 
   private publishHumidity(service: Service | undefined): void {
@@ -187,8 +221,11 @@ export class MonitorAccessory extends BaseAccessory {
       return
     }
     const { Characteristic } = this.host.hap
-    this.publishOptional({ service, characteristic: Characteristic.CurrentRelativeHumidity, value: this.reading.humidityPercent, min: 0, max: 100 })
-    this.publish(service, Characteristic.StatusActive, this.reading.active && this.reading.humidityPercent !== undefined)
+    const percent = this.reading.humidityPercent
+    if (percent !== undefined) {
+      this.publish(service, Characteristic.CurrentRelativeHumidity, clamp(percent, 0, 100))
+    }
+    this.publish(service, Characteristic.StatusActive, this.reading.active && percent !== undefined)
   }
 
   private publishCarbonDioxide(service: Service | undefined): void {
@@ -214,7 +251,7 @@ export class MonitorAccessory extends BaseAccessory {
     const { Characteristic } = this.host.hap
     const lux = this.reading.lux
     if (lux !== undefined) {
-      this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(Math.max(lux, 0.0001), 0.0001, 100_000))
+      this.publish(service, Characteristic.CurrentAmbientLightLevel, clamp(lux, DARKEST_LUX, 100_000))
     }
     this.publish(service, Characteristic.StatusActive, this.reading.active && lux !== undefined)
   }
@@ -232,16 +269,24 @@ export class MonitorAccessory extends BaseAccessory {
     this.publish(service, Characteristic.ChargingState, Characteristic.ChargingState.NOT_CHARGING)
   }
 
-  private publishExtras(services: ArrangedServices): void {
+  /** False when the pressure on show is from an earlier sample. */
+  private publishPressure(services: ArrangedServices): boolean {
     const host = services.pressure
-    if (host === undefined || this.reading.pressureHpa === undefined) {
-      return
+    if (host === undefined) {
+      return true
     }
-    placePressure(this.host.hap, services.air, host, services.temperature)
-    this.publishOptional({ service: host, characteristic: PRESSURE, value: this.reading.pressureHpa, min: 500, max: 1200, round: true, spec: PRESSURE_SPEC })
+    if (this.reading.pressureHpa !== undefined) {
+      placePressure(this.host.hap, services.air, host, services.temperature)
+    }
+    return this.publishNumber({ service: host, characteristic: PRESSURE, value: this.reading.pressureHpa, min: 500, max: 1200, round: true, spec: PRESSURE_SPEC })
   }
 
-  private publishOptional(input: {
+  /**
+   * Publish a number that its service can be without. It is added with its
+   * first value. Returns false when a number from an earlier sample is still
+   * on show, because this reading does not have it.
+   */
+  private publishNumber(input: {
     service: Service
     characteristic: CharacteristicKey
     value: number | undefined
@@ -249,19 +294,31 @@ export class MonitorAccessory extends BaseAccessory {
     max: number
     round?: boolean
     spec?: Parameters<typeof ensureCustom>[2]
-  }): void {
+  }): boolean {
     const { service, characteristic, value, min, max, round = false, spec } = input
     if (value === undefined) {
-      return
+      const shown = service.testCharacteristic(characteristic) ? service.getCharacteristic(characteristic) : undefined
+      if (shown === undefined) {
+        return true
+      }
+      if (shown.value !== 0 || this.given.has(characteristic)) {
+        return false
+      }
+      // No sample gave this 0. An earlier version added the number before it had a value.
+      if (this.sampled) {
+        service.removeCharacteristic(shown)
+      }
+      return true
     }
     if (spec !== undefined) {
       ensureCustom(service, this.host.hap, spec)
-    }
-    if (!service.testCharacteristic(characteristic)) {
-      return
+    } else {
+      service.getCharacteristic(characteristic)?.setProps({ minValue: min, maxValue: max, minStep: 1 })
     }
     const next = round ? Math.round(clamp(value, min, max)) : clamp(value, min, max)
     this.publish(service, characteristic, next)
+    this.given.add(characteristic)
+    return true
   }
 
   private qualityValue(word: AirQualityWord): CharacteristicValue {
@@ -278,10 +335,16 @@ export class MonitorAccessory extends BaseAccessory {
     }
   }
 
-  private failReads(): void {
+  /**
+   * No Response while unavailable, and otherwise the last published value.
+   *
+   * The second case replaces the handler, and with the next read the failed
+   * status, of an accessory that was unavailable earlier in this run.
+   */
+  private answerReads(): void {
     for (const service of this.accessory.services) {
       for (const characteristic of service.characteristics) {
-        characteristic.onGet(() => this.noResponse())
+        characteristic.onGet(() => this.unavailable ? this.noResponse() : characteristic.value)
       }
     }
   }
@@ -291,7 +354,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/** Numbers already on a cached accessory, so a restart does not invent a reading. */
+/**
+ * Numbers already on an accessory that an earlier version cached without its
+ * last reading, so a restart does not invent one.
+ */
 export function readingFromAccessory(accessory: PlatformAccessory, hap: HAP): Partial<NormalizedReading> {
   const air = accessory.getService(hap.Service.AirQualitySensor)
   const temperature = accessory.getService(hap.Service.TemperatureSensor)
@@ -322,5 +388,6 @@ function readNumber(service: Service | undefined, characteristic: Characteristic
     return undefined
   }
   const value = service.getCharacteristic(characteristic)?.value
-  return typeof value === 'number' ? value : undefined
+  // HomeKit starts a number at 0, and light at 0.0001. Neither says that a sample gave it.
+  return typeof value === 'number' && value !== 0 && value !== DARKEST_LUX ? value : undefined
 }

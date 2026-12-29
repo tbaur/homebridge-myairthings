@@ -183,6 +183,27 @@ describe('CloudSession', () => {
     expect(later.view?.deviceListFresh).toBe(false)
   })
 
+  it('does not call a device list fresh when part of it could not be read', async () => {
+    let complete = false
+    const session = new CloudSession({
+      client: client({ deviceListComplete: () => complete }),
+      log: logger(),
+      intervalMs: 300_000,
+      now: () => 0,
+    })
+
+    const partial = await session.poll()
+    complete = true
+    let last = partial
+    for (let poll = 0; poll < 6; poll += 1) {
+      last = await session.poll()
+    }
+
+    expect(partial.view?.monitors).toHaveLength(1)
+    expect(partial.view?.deviceListFresh).toBe(false)
+    expect(last.view?.deviceListFresh).toBe(true)
+  })
+
   it('reports the cloud offline after three unreachable polls', async () => {
     const log = logger()
     const session = new CloudSession({

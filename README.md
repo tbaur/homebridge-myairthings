@@ -14,7 +14,7 @@
 - **The tile agrees with the Airthings app.** It uses the thresholds set for each monitor in the app, or Airthings' defaults.
 - **Apple Home shows what it understands:** temperature, humidity, carbon dioxide, PM2.5, VOC, light, and battery, for the sensors each monitor has.
 - **Eve shows the rest:** radon (short and long term), air pressure, and VOC in ppb.
-- **Keeps working through outages.** When Airthings cannot be reached, the sensors keep their last numbers and go inactive. Accessories are never removed because a poll failed.
+- **Keeps working through outages.** When Airthings cannot be reached, the sensors keep their last numbers and go inactive. Accessories are never removed because a poll failed or because one device list left a monitor out.
 - **Optional PagerDuty alerts** through [homebridge-pagerduty](https://github.com/tbaur/homebridge-pagerduty).
 - **No analytics and no runtime dependencies.** The only network destination is Airthings.
 

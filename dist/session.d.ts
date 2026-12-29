@@ -30,8 +30,8 @@ export declare class CloudSession {
     private devices;
     private polls;
     /**
-     * A device list was read, but no poll has completed with it yet. Removal
-     * waits for a fresh list, so the next completed poll still reports it.
+     * A complete device list was read, but no poll has completed with it yet.
+     * Removal counts fresh lists, so the next completed poll still reports it.
      */
     private listUnreported;
     /** Rejected-client polls in a row. Cleared only by an accepted poll. */

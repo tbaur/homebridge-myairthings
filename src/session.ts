@@ -74,8 +74,8 @@ export class CloudSession {
   private devices: ListedDevice[] | undefined
   private polls = 0
   /**
-   * A device list was read, but no poll has completed with it yet. Removal
-   * waits for a fresh list, so the next completed poll still reports it.
+   * A complete device list was read, but no poll has completed with it yet.
+   * Removal counts fresh lists, so the next completed poll still reports it.
    */
   private listUnreported = false
   /** Rejected-client polls in a row. Cleared only by an accepted poll. */
@@ -128,7 +128,7 @@ export class CloudSession {
       try {
         const listed = retainSensors(await this.options.client.listDevices(), this.devices)
         this.devices = dedupe(listed, this.options.log)
-        this.listUnreported = true
+        this.listUnreported = this.options.client.deviceListComplete?.() ?? true
         this.polls = 0
       } catch (error) {
         if (error instanceof NoAccountsError && this.devices !== undefined) {

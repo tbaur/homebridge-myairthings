@@ -16,6 +16,8 @@ export interface MonitorUpdate {
     sensors: readonly string[];
     battery: boolean;
     reading: NormalizedReading;
+    /** The reading is a sample from this poll, and not one that was held or restored. */
+    sampled?: boolean;
     /** The Airthings app's ranges. Without them the tile uses the built-in bands. */
     thresholds?: DeviceThresholds;
 }
@@ -23,6 +25,9 @@ export interface MonitorUpdate {
 export declare class MonitorAccessory extends BaseAccessory {
     private plan;
     private reading;
+    private sampled;
+    /** Numbers that were published in this run. Any other 0 can be the value HomeKit starts at. */
+    private readonly given;
     private thresholds?;
     private services?;
     private readonly serialNumber;
@@ -43,16 +48,35 @@ export declare class MonitorAccessory extends BaseAccessory {
     private noteInactive;
     private clearStaleTimer;
     private publishAll;
+    /**
+     * The tile and the numbers on it. The service is inactive while one of
+     * those numbers is from an earlier sample, such as after a sensor failed.
+     */
     private publishAir;
     private publishTemperature;
     private publishHumidity;
     private publishCarbonDioxide;
     private publishLight;
     private publishBattery;
-    private publishExtras;
-    private publishOptional;
+    /** False when the pressure on show is from an earlier sample. */
+    private publishPressure;
+    /**
+     * Publish a number that its service can be without. It is added with its
+     * first value. Returns false when a number from an earlier sample is still
+     * on show, because this reading does not have it.
+     */
+    private publishNumber;
     private qualityValue;
-    private failReads;
+    /**
+     * No Response while unavailable, and otherwise the last published value.
+     *
+     * The second case replaces the handler, and with the next read the failed
+     * status, of an accessory that was unavailable earlier in this run.
+     */
+    private answerReads;
 }
-/** Numbers already on a cached accessory, so a restart does not invent a reading. */
+/**
+ * Numbers already on an accessory that an earlier version cached without its
+ * last reading, so a restart does not invent one.
+ */
 export declare function readingFromAccessory(accessory: PlatformAccessory, hap: HAP): Partial<NormalizedReading>;

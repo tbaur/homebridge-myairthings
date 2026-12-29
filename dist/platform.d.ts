@@ -9,7 +9,8 @@
  * A monitor's identity is its serial number. Adopting a cached accessory keeps
  * the room and the automations. A bad config leaves those accessories
  * registered and answering No Response. A failed poll does not remove one.
- * A monitor is removed only after a device list that succeeded and omitted it.
+ * A monitor is removed only after several complete device lists in a row that
+ * omitted it, and never because a list was empty.
  */
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 import type { AccessoryHost } from './devices/host';
@@ -21,6 +22,9 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
     readonly pluginVersion: string;
     private readonly restored;
     private readonly handlers;
+    /** Complete device lists in a row that left each accessory out. */
+    private readonly omissions;
+    private emptyListLogged;
     private readonly diagnostics;
     private config?;
     private session?;
@@ -69,10 +73,13 @@ export declare class AirthingsPlatform implements DynamicPlatformPlugin, Accesso
      */
     private rename;
     private adopt;
+    /** Remove each accessory that enough complete device lists in a row have left out. */
     private removeMissing;
     /** A line per monitor when its sample is new or something about it changed, then one debug line for the poll. */
     private logReadings;
     private keepRestoredUnavailable;
+    /** Answer every read of a cached accessory with No Response. */
+    private refuseReads;
     private markStale;
     private schedule;
     private startDiagnostics;
