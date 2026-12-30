@@ -1,18 +1,18 @@
 # Maintenance scripts
 
-Tools for the one thing CI cannot do: talk to a real Airthings account. They are not in the published package and not part of the test suite. They load the compiled plugin from `dist/`, so run `npm run build` first.
+CI can't talk to a real Airthings account, so that's what these are for. They aren't in the published package, and they aren't part of the test suite. They use the compiled plugin in `dist/`, so run `npm run build` first.
 
-The client id and secret come from `AIRTHINGS_CLIENT_ID` and `AIRTHINGS_CLIENT_SECRET`, or from a prompt that does not echo the secret. **No script takes the secret as a command-line argument**, because that would put it in your shell history and in the process list.
+The client id and secret come from `AIRTHINGS_CLIENT_ID` and `AIRTHINGS_CLIENT_SECRET`, or the script asks you for them and doesn't show the secret while you type. **You can't pass the secret as a command-line argument**, because it would end up in your shell history and in the process list.
 
 ## smoke.js
 
-Runs one read-only poll through the plugin's own code: the token, the account and device lists, a sensor page, unit conversion, and the tile word for each monitor. Run it before a release that changes what is requested from Airthings or how a sample is read.
+This runs one read-only poll with the plugin's own code. It gets a token, reads the account and device lists and a page of sensors, converts the units, and works out the tile word for each monitor. Run it before a release that changes what the plugin asks Airthings for, or how it reads a sample.
 
 ```bash
 npm run build
 node scripts/smoke.js
 ```
 
-A `missing` line names a sensor that the device lists but the sample did not fill. That usually means a unit the plugin does not convert, and the `[info]` line above it names the unit. The script exits non-zero when Airthings rejects the client, when the poll does not complete, or when no monitor has a sensor the plugin maps.
+If you see a `missing` line, the device has that sensor but the sample had no value for it. Usually that means the plugin can't convert the unit, and the `[info]` line above it tells you which unit. The script exits with a non-zero status if Airthings rejects the client, if the poll doesn't finish, or if no monitor has a sensor that the plugin knows.
 
-The output describes your account: monitor names, types, and readings. Serial numbers are masked. Read it before you attach it to a public issue.
+The output shows what's in your account: the names, types, and readings of your monitors. It shows only the last four characters of each serial number. Read it before you attach it to a public issue.

@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest an idea for this project
+about: Something you wish the plugin did
 title: '[Feature] '
 labels: enhancement
 assignees: ''
@@ -8,11 +8,11 @@ assignees: ''
 
 ## Feature Description
 
-A clear description of the feature you'd like.
+What would you like the plugin to do?
 
 ## Use Case
 
-Why do you need this feature? What problem does it solve? Describe what should happen in the Home app, and in Eve if the reading is one Eve shows, rather than naming an API field.
+What would it help you with? Describe what you'd see in the Home app, or in Eve if it's a reading that Eve shows. You don't need to name an API field.
 
 ## Which monitors it applies to
 
@@ -20,12 +20,12 @@ View Plus, View Radon, Wave Mini, or every monitor on the account.
 
 ## Proposed Solution
 
-How do you think this could be implemented? See [docs/API.md](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/API.md) for the consumer API this plugin calls, and the [README](https://github.com/tbaur/homebridge-myairthings#out-of-scope) for what is out of scope.
+Do you have an idea how it could work? See [docs/API.md](https://github.com/tbaur/homebridge-myairthings/blob/main/docs/API.md) for the consumer API this plugin calls, and the [README](https://github.com/tbaur/homebridge-myairthings#out-of-scope) for what the plugin doesn't do.
 
 ## Alternatives Considered
 
-Any alternative solutions you've considered.
+Is there another way you've tried or thought about?
 
 ## Additional Context
 
-Any other context or examples. Do not include a client secret or an access token.
+Anything else that could help. Please don't include a client secret or an access token.

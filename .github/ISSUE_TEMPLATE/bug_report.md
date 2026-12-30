@@ -1,16 +1,16 @@
 ---
 name: Bug Report
-about: Report a bug to help us improve
+about: Something doesn't work the way it should
 title: '[Bug] '
 labels: bug
 assignees: ''
 ---
 
-> **Never paste a client secret or an access token.** Anyone holding the secret can read the monitors on the account. The plugin never logs it. If you paste a platform block, replace `clientId` and `clientSecret` with `00000000-0000-0000-0000-000000000001` and `00000000-0000-0000-0000-000000000002`.
+> **Never paste a client secret or an access token.** Anyone who has the secret can read the monitors on your account. The plugin never logs it. If you paste a platform block, replace `clientId` and `clientSecret` with `00000000-0000-0000-0000-000000000001` and `00000000-0000-0000-0000-000000000002`.
 
 ## Description
 
-A clear description of what the bug is.
+What's going wrong?
 
 ## Environment
 
@@ -29,28 +29,28 @@ A clear description of what the bug is.
 
 ## Expected Behavior
 
-What you expected to happen, in the Home app and in Eve if you use it.
+What did you expect to see in the Home app, and in Eve if you use it?
 
 ## Actual Behavior
 
-What actually happened.
+What did you see instead?
 
 ## Logs
 
-Run Homebridge with debug logging (`homebridge -D`) and include the startup lines plus anything around the failure. The startup line begins with `My Airthings`. Monitor names appear in the log. Read it before you paste it.
+Run Homebridge in debug mode (`homebridge -D`), and include the lines from startup and everything around the problem. The startup lines begin with `My Airthings`. The log has the names of your monitors in it, so read it before you paste it.
 
 <details>
 <summary>Click to expand logs</summary>
 
 ```
-Paste relevant logs here
+Paste the log here
 ```
 
 </details>
 
 ## Configuration
 
-Paste the MyAirthings platform block with the client id and client secret replaced by the placeholders above.
+Paste your MyAirthings platform block, with the client id and client secret swapped for the made-up ones above.
 
 ```json
 {
@@ -63,4 +63,4 @@ Paste the MyAirthings platform block with the client id and client secret replac
 
 ## Additional Context
 
-Any other context about the problem.
+Anything else that could help.
