@@ -37,7 +37,7 @@ What did you see instead?
 
 ## Logs
 
-Run Homebridge in debug mode (`homebridge -D`), and include the lines from startup and everything around the problem. The startup lines begin with `My Airthings`. The log has the names of your monitors in it, so read it before you paste it.
+Run Homebridge in debug mode (`homebridge -D`), and include the lines from startup and everything around the problem. The startup lines begin with `My Airthings`. Paste only this plugin's lines, because Homebridge prints your HomeKit setup code when it starts. The log has the names of your monitors in it, so read it before you paste it.
 
 <details>
 <summary>Click to expand logs</summary>
