@@ -1,8 +1,8 @@
 # Airthings consumer API
 
-The calls this plugin makes, and how it reads the answers. The [OpenAPI description](https://consumer-api.airthings.com/openapi.yaml) is the reference for paths, payload fields, and rate-limit headers. What the plugin then shows in HomeKit is in [README-DETAILED.md](README-DETAILED.md).
+These are the calls the plugin makes, and how it reads the answers. For the paths, payload fields, and rate-limit headers, see Airthings' own [OpenAPI description](https://consumer-api.airthings.com/openapi.yaml). For what the plugin then shows in HomeKit, see [README-DETAILED.md](README-DETAILED.md).
 
-The plugin uses the consumer API only. It never writes to Airthings.
+The plugin only uses the consumer API, and it never writes anything to Airthings.
 
 ## Calls
 
@@ -14,30 +14,30 @@ The plugin uses the consumer API only. It never writes to Airthings.
 | Sensors | `GET https://consumer-api.airthings.com/v1/accounts/{accountId}/sensors?unit=metric&pageNumber={n}` |
 | Thresholds | `GET https://consumer-api.airthings.com/v1/accounts/{accountId}/devices/{serialNumber}/thresholds?unit=metric` |
 
-The token request is the client-credentials body from the [Airthings authorization guide](https://consumer-api-doc.airthings.com/docs/api/authorization), sent as JSON with the scope `read:device:current_values`. The client id and secret never go in a URL. The access token is reused until a minute before it expires, and sent as `Authorization: Bearer` on the other calls.
+The token request is the client-credentials body from the [Airthings authorization guide](https://consumer-api-doc.airthings.com/docs/api/authorization), sent as JSON with the scope `read:device:current_values`. The client id and secret never go in a URL. The plugin uses the same access token until a minute before it expires, and sends it as `Authorization: Bearer` with the other calls.
 
-An account id is placed in a URL only when it is 1 to 128 letters, digits, `_`, or `-`, so it cannot change the path. A serial number is placed in a URL only when it is 4 to 32 letters or digits, as the device list sent it.
+An account id only goes in a URL if it's 1 to 128 letters, digits, `_`, or `-`, so it can't change the path. A serial number only goes in a URL if it's 4 to 32 letters or digits. It's used just as the device list sent it.
 
 ## Devices
 
 The plugin reads `serialNumber`, `name`, `type`, `productName`, and `sensors` from each device.
 
-- `serialNumber` is the accessory's identity. The HomeKit UUID is generated from `homebridge-myairthings:` plus the serial in lowercase. A serial must be 4 to 32 letters or digits, or the device is skipped and logged.
-- `productName`, such as Corentium Home 2, is the model. When it is missing, the model comes from `type`: `VIEW_PLUS` becomes View Plus. Some types are internal code names, such as `RAVEN_RADON` for the Corentium Home 2, so `productName` comes first.
-- `sensors` decides which services the accessory gets. An empty list means nothing to publish. When the field is missing, the previous list for that serial is kept, also through a restart. A device with no recognized sensor is not published.
+- `serialNumber` is the accessory's identity. The plugin makes the HomeKit UUID from `homebridge-myairthings:` plus the serial number in lowercase. If a serial number isn't 4 to 32 letters or digits, the plugin skips the device and logs it.
+- `productName`, such as Corentium Home 2, is the model. If it's missing, the model comes from `type`: `VIEW_PLUS` becomes View Plus. Some types are internal code names, such as `RAVEN_RADON` for the Corentium Home 2, so `productName` comes first.
+- `sensors` decides which services the accessory gets. If the list is empty, there's nothing to show. If the field is missing, the plugin keeps the last list it had for that serial number, even after a restart. A device without a sensor that the plugin knows doesn't get an accessory.
 
-An account with no usable id is skipped and logged. When an account was skipped, or a device had no readable serial, the list is not complete. An incomplete list never counts toward [removing an accessory](README-DETAILED.md#removal).
+The plugin skips an account that has no usable id, and logs it. If it skipped an account, or a device had no readable serial number, the list isn't complete, and it never counts toward [removing an accessory](README-DETAILED.md#removal).
 
 ## Samples
 
-Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of `sensorType`, `value`, `unit`, and `recordedAt`. A sensor that is missing from the latest sample keeps its earlier value there, with its own earlier `recordedAt`, so the plugin leaves out a value that is more than three hours older than its sample. When `recordedAt` is missing or cannot be read, the plugin reads the deprecated `recorded` field instead, as UTC, since it has no time zone.
+Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of `sensorType`, `value`, `unit`, and `recordedAt`. If a sensor is missing from the newest sample, Airthings still sends its earlier value, with its own earlier `recordedAt`. That's why the plugin leaves out a value that's more than three hours older than its sample. If `recordedAt` is missing or can't be read, the plugin uses the deprecated `recorded` field instead. That field has no time zone, so the plugin reads it as UTC.
 
 | `sensorType` | Unit read |
 | --- | --- |
-| `radonShortTermAvg`, `radonLongTermAvg` | Bq/m³. pCi/L is converted |
-| `temp` | °C. °F is converted |
+| `radonShortTermAvg`, `radonLongTermAvg` | Bq/m³. The plugin converts pCi/L |
+| `temp` | °C. The plugin converts °F |
 | `humidity` | % |
-| `pressure` | hPa or mbar. Pa and inHg are converted |
+| `pressure` | hPa or mbar. The plugin converts Pa and inHg |
 | `co2` | ppm |
 | `voc` | ppb, or µg/m³ |
 | `pm25`, `pm1` | µg/m³ |
@@ -45,37 +45,37 @@ Each record has `serialNumber`, `recordedAt`, `batteryPercentage`, and a list of
 | `lux`, `light` | lux |
 | `sla`, `soundLevel` | dB |
 
-A value in an unknown unit is skipped and logged once. Any other sensor name is logged once per device as unmapped.
+If a value is in a unit the plugin doesn't know, it skips the value and logs that once. If it doesn't know a sensor's name, it logs that once for each device, as unmapped.
 
-HomeKit wants VOC as a mass. Airthings reports ppb and does not publish a molar mass, so the plugin converts with isobutylene at 25 °C, the usual reference gas for VOC sensors. Eve gets the ppb value unchanged.
+HomeKit wants VOC as a mass, but Airthings reports ppb and doesn't publish a molar mass. So the plugin converts it as if it were isobutylene at 25 °C, which is the usual reference gas for VOC sensors. Eve gets the ppb value as it is.
 
 ## Thresholds
 
-The thresholds call returns the ranges that the Airthings app rates a monitor's readings with, as `GOOD`, `FAIR`, or `POOR`. They are the ranges set for that monitor in the app or, where none are set, Airthings' defaults. For models whose thresholds can be changed in the app, the defaults depend on the account's country.
+This call returns the ranges that the Airthings app uses to rate a monitor's readings as `GOOD`, `FAIR`, or `POOR`. They're the ranges set for that monitor in the app, or Airthings' defaults if none are set. For models where you can change the ranges in the app, the defaults depend on the country of the account.
 
-- The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, `pm1`, `voc`, and `humidity`, the sensors that count for the tile. Airthings also sends ranges for `temp`, but temperature does not change the color of a monitor. A range's `from` is inclusive and its `to` exclusive. A `null` bound is no bound.
-- Bounds are converted with the same units as a sample. A sensor in a unit the plugin does not convert uses Airthings' defaults, except PM1, which has none. A value in a range with any other rating keeps the tile from being Good.
-- A monitor's ranges are read on the first poll, after the samples, and again every six hours. Only monitors with one of those sensors are asked.
-- A failed read is logged once. A network failure, 408, or 5xx is tried again after 30 minutes, and a 429 after the wait it names. A 401, 403, other 4xx, or an answer the plugin cannot read is tried again after six hours. A failed read does not fail the poll. Until a read succeeds, the last ranges stay in use.
-- No ranges are read while 10 or fewer requests are left in the hour. A poll starts no new read after its ranges reads have taken 15 seconds, so new samples are not held back. The monitors left over are read on the next poll.
+- The plugin reads the ranges for `radonShortTermAvg`, `co2`, `pm25`, `pm1`, `voc`, and `humidity`, because those are the sensors that count for the tile. Airthings also sends ranges for `temp`, but temperature doesn't change the color of a monitor. A range includes its `from` and stops just before its `to`. `null` means that there's no limit on that side.
+- The plugin converts the ranges in the same way as a sample. If a sensor's ranges are in a unit it can't convert, it uses Airthings' defaults. PM1 has no defaults. If a value is in a range with any other rating, the tile can't be Good.
+- The plugin reads a monitor's ranges on the first poll, after the samples, and again every six hours. It only asks about monitors that have one of those sensors.
+- If it can't read the ranges, it logs that once, keeps using the last ones, and tries again later. The poll itself still counts as a success. After a network failure, 408, or 5xx, it tries again in 30 minutes. After a 429, it waits as long as the answer says. After a 401, 403, other 4xx, or an answer it can't read, it tries again in six hours.
+- It doesn't read ranges when there are 10 or fewer requests left in the hour. It also stops starting new reads once they've taken 15 seconds in one poll, so they don't hold back new samples. The next poll reads the monitors that are left.
 
-How the ranges set the tile is in [README-DETAILED.md](README-DETAILED.md#air-quality-tile).
+[README-DETAILED.md](README-DETAILED.md#air-quality-tile) explains how the ranges set the tile.
 
 ## Rate limit and paging
 
-Airthings allows 120 requests an hour per account, shared by the account, device, sensor, and thresholds calls. Each poll reads one sensor page per account. The account and device lists are read on the first poll, and then every sixth poll or when the last ones are 30 minutes old, whichever comes first. At the default 300 second interval that is about 16 requests an hour. At the 60 second minimum it is about 80. Thresholds add one request per monitor every six hours.
+Airthings allows 120 requests an hour for each account, and the account, device, sensor, and thresholds calls all count. Each poll reads one page of sensors per account. The plugin reads the account and device lists on the first poll, and then every sixth poll or when the last ones are 30 minutes old, whichever comes first. With the default interval of 300 seconds, that's about 16 requests an hour. With the minimum of 60 seconds, it's about 80. Thresholds add one request per monitor every six hours.
 
-`X-RateLimit-Remaining` and `X-RateLimit-Reset` are honored. After a 429, the plugin waits for `Retry-After` or `X-RateLimit-Retry-After`, or 60 seconds when neither is sent. A wait is capped at 15 minutes.
+The plugin respects `X-RateLimit-Remaining` and `X-RateLimit-Reset`. After a 429, it waits as long as `Retry-After` or `X-RateLimit-Retry-After` says, or 60 seconds if the answer has neither. It never waits more than 15 minutes.
 
-Sensor pages hold 50 records. The plugin reads at most five pages per account, and logs when it reaches that cap.
+A page of sensors holds 50 records. The plugin reads at most five pages per account, and logs it if it reaches that limit.
 
 ## Errors
 
 | Answer | What the plugin does |
 | --- | --- |
-| 400, 401, or 403 from the token request | The client is rejected. Airthings answers a wrong secret with 400, not 401. The plugin retries after 5 seconds, then waits longer each time until it reaches the poll interval. It never retries more often than every five minutes after that. |
-| 401 or 403 on another call | The plugin gets a new token and tries once more. A second refusal means the client is rejected. |
-| Network failure, unreadable response, 408, or 5xx | Airthings is unreachable for this poll. The next poll is at the normal interval. |
+| 400, 401, or 403 from the token request | Airthings has rejected the client. For a wrong secret it answers 400, not 401. The plugin tries again after 5 seconds, then waits longer each time until it reaches the poll interval. After that, it never tries more often than every five minutes. |
+| 401 or 403 on another call | The plugin gets a new token and tries once more. If that's refused too, Airthings has rejected the client. |
+| Network failure, unreadable response, 408, or 5xx | The plugin treats Airthings as unreachable for this poll, and polls again at the normal interval. |
 | 429 | The plugin waits as described above. |
-| An account list with no usable id | Logged. Cached monitors stay. |
-| Any other status, including a 3xx | Logged. Redirects are never followed. |
+| An account list with no usable id | The plugin logs it. The monitors you already have stay. |
+| Any other status, including a 3xx | The plugin logs it. It never follows a redirect. |

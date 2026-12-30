@@ -8,17 +8,17 @@
 [![Homebridge](https://img.shields.io/badge/homebridge-2.x-purple)](https://homebridge.io)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Each monitor on your Airthings account becomes its own air-quality accessory. The tile matches the color of your monitor: Good when it is green, Fair when it is yellow, and Poor when it is red.
+**Airthings monitors in Apple Home, with the rest of the readings in Eve.** Each monitor on your Airthings account becomes its own air-quality accessory. Its tile matches the color of the monitor: Good when it's green, Fair when it's yellow, and Poor when it's red.
 
 ## Features
 
-- **One accessory per monitor.** The serial number is the identity, so the accessory keeps its room and automations.
-- **The tile agrees with the Airthings app.** The worst reading decides, with the thresholds set for each monitor in the app, or Airthings' defaults. Radon, CO₂, VOC, particles and humidity all count.
+- **One accessory per monitor.** The plugin recognizes a monitor by its serial number, so its accessory keeps its room and automations.
+- **The tile agrees with the Airthings app.** The worst reading decides. The plugin uses the limits you set for each monitor in the app, or Airthings' defaults if you haven't set any. Radon, CO₂, VOC, particles, and humidity all count.
 - **Apple Home shows what it understands:** temperature, humidity, carbon dioxide, PM2.5, VOC, light, and battery, for the sensors each monitor has.
 - **Eve shows the rest:** radon (short and long term), air pressure, and VOC in ppb.
-- **Keeps working through outages.** When Airthings cannot be reached, the sensors keep their last numbers and go inactive. A reading older than 24 hours shows No Response. Accessories are never removed because a poll failed or because one device list left a monitor out.
+- **Keeps working through outages.** If Airthings can't be reached, the sensors keep their last numbers and go inactive. A reading that's more than 24 hours old shows No Response. You won't lose an accessory because a poll failed, or because Airthings left a monitor out of its list once.
 - **Optional PagerDuty alerts** through [homebridge-pagerduty](https://github.com/tbaur/homebridge-pagerduty).
-- **No analytics and no runtime dependencies.** The only network destination is Airthings.
+- **No analytics and no runtime dependencies.** The plugin only talks to Airthings.
 
 ## Quick Start
 
@@ -44,14 +44,14 @@
 ## Requirements
 
 - Homebridge 2
-- Node.js 22, 24 or 26. The optional PagerDuty alerts need 22.13 or later. On an older 22 the plugin still runs, without them
+- Node.js 22, 24 or 26. The optional PagerDuty alerts need 22.13 or later. On an older 22, the plugin still works, just without the alerts
 - An Airthings account with a consumer API client
 
 ## Out of scope
 
 - The Airthings business API. This plugin uses the consumer API.
-- Changing a monitor from HomeKit. The plugin only reads.
-- Paging on air quality or low battery. Use a Home automation on the tile or the battery instead.
+- Changing a monitor from HomeKit. The plugin can only read.
+- Paging you about air quality or a low battery. Use a Home automation on the tile or the battery instead.
 
 ## Documentation
 
